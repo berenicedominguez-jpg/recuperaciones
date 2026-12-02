@@ -267,6 +267,13 @@
 
   .dot-pulse { width:8px; height:8px; border-radius:50%; background:var(--accent); animation:pulse 1.5s infinite; }
   @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.85)} }
+
+  /* ===== MÓDULO GASTOS ===== */
+  .g-tbl th { padding:8px 10px !important; font-size:10px !important; white-space:nowrap; }
+  .g-tbl td { padding:8px 10px !important; font-size:12px; vertical-align:middle; }
+  .g-tbl tbody tr { cursor:default; }
+  .g-tbl input, .g-tbl select { padding:5px 7px; font-size:12px; }
+  .g-num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head>
@@ -292,6 +299,15 @@
     </button>
     <button class="nav-item" onclick="showPage('reporte-historico',this)">
       <span class="icon">📋</span> Reporte histórico
+    </button>
+    <button class="nav-item" onclick="showPage('gastos',this)">
+      <span class="icon">💰</span> Gastos proveedor
+    </button>
+    <button class="nav-item" onclick="showPage('pagos',this)">
+      <span class="icon">🧾</span> Pagos a proveedor
+    </button>
+    <button class="nav-item" onclick="showPage('cobros',this)">
+      <span class="icon">💵</span> Cobros a cliente
     </button>
 
   </nav>
@@ -1753,6 +1769,315 @@
 
     </div>
   </div>
+
+  <!-- ===== GASTOS DE RECUPERACIÓN ===== -->
+  <div class="page" id="page-gastos">
+    <div class="tabs" style="max-width:460px;">
+      <button class="tab active" id="g-tab-nueva" onclick="gTab('nueva')">Registrar gastos</button>
+      <button class="tab" id="g-tab-costos" onclick="gTab('costos')">Costo por recuperación</button>
+    </div>
+
+    <!-- Registrar gastos -->
+    <div id="g-panel-nueva" class="grid-2" style="align-items:start;">
+      <div style="display:flex;flex-direction:column;gap:16px;min-width:0;">
+
+        <div class="card">
+          <div class="card-header"><div class="card-title">1. Datos del registro</div><button class="btn btn-ghost btn-sm" onclick="gAbrirPendiente()">+ Caso sin folio</button></div>
+          <div class="card-body">
+            <div class="form-grid" style="margin-bottom:14px;">
+              <div class="form-group">
+                <label class="req">Recuperador</label>
+                <select id="g-recuperador"><option value="">Seleccionar...</option></select>
+              </div>
+            </div>
+            <label class="req">Recuperaciones</label>
+            <div style="font-size:11px;color:var(--muted);margin:2px 0 8px;">Si eliges más de una, los gastos compartidos se dividen en partes iguales.</div>
+            <input type="text" id="g-buscar-caso" placeholder="Buscar folio, cliente, unidad, TK o placas" oninput="gRenderListaCasos()" style="margin-bottom:8px;">
+            <div id="g-lista-casos" style="max-height:230px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius-sm);"></div>
+            <div id="g-chips-casos" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">2. Comprobantes</div>
+            <span style="font-size:11px;color:var(--muted);">Fotos, PDF o XML del CFDI</span>
+          </div>
+          <div class="card-body">
+            <div id="g-drop"
+                 onclick="document.getElementById('g-input-archivos').click()"
+                 ondragover="event.preventDefault();this.style.borderColor='var(--accent)'"
+                 ondragleave="this.style.borderColor='var(--border2)'"
+                 ondrop="event.preventDefault();this.style.borderColor='var(--border2)';gAgregarArchivos(event.dataTransfer.files)"
+                 style="border:2px dashed var(--border2);border-radius:var(--radius-sm);padding:22px;text-align:center;cursor:pointer;background:var(--card2);">
+              <div style="font-size:22px;margin-bottom:4px;">🧾</div>
+              <div style="font-size:12px;color:var(--muted2);">Arrastra los comprobantes, haz clic o pega con Ctrl+V</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:4px;">Con una recuperación, todo se carga a ella. Con varias, entran como compartidos y puedes cambiar a extra.</div>
+              <input type="file" id="g-input-archivos" multiple accept="image/*,.pdf,.xml" style="display:none;" onchange="gAgregarArchivos(this.files);this.value=''">
+            </div>
+            <div style="overflow-x:auto;margin-top:12px;">
+              <table class="g-tbl">
+                <thead><tr>
+                  <th>Comprobante</th><th>Fecha</th><th>Concepto</th><th>Monto</th>
+                  <th>Tipo</th><th>Unidad</th><th title="Datos revisados">✓</th><th></th>
+                </tr></thead>
+                <tbody id="g-tbody-comprobantes"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="position:sticky;top:76px;">
+        <div class="card-header"><div class="card-title">3. Reparto por recuperación</div></div>
+        <div class="card-body">
+          <div id="g-resumen"></div>
+          <button class="btn btn-primary" id="g-btn-guardar" style="width:100%;margin-top:14px;justify-content:center;" onclick="gGuardarSalida()">Guardar gastos</button>
+          <div id="g-status" style="font-size:12px;color:var(--muted);margin-top:8px;text-align:center;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Costo por recuperación -->
+    <div id="g-panel-costos" style="display:none;">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-body" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="form-group" style="width:170px;"><label>Mes</label><input type="month" id="g-f-mes" onchange="gCargarCostos()"></div>
+          <div class="form-group" style="width:240px;"><label>Cliente</label><select id="g-f-cliente" onchange="gRenderCostos()"><option value="">Todos</option></select></div>
+          <div class="form-group" style="width:220px;"><label>Recuperador</label><select id="g-f-recuperador" onchange="gRenderCostos()"><option value="">Todos</option></select></div>
+          <div class="form-group" style="flex:1;min-width:180px;"><label>Buscar</label><input type="text" id="g-f-buscar" placeholder="Folio, cliente o unidad" oninput="gRenderCostos()"></div>
+          <button class="btn btn-ghost" onclick="gCargarCostos()">↻ Actualizar</button>
+          <button class="btn btn-primary" onclick="gExportarExcel()">⬇ Descargar Excel</button>
+        </div>
+      </div>
+
+      <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);">
+        <div class="stat-card"><div class="stat-label">Gasto total</div><div class="stat-value" id="g-st-total" style="color:var(--accent);font-size:24px;">—</div><div class="stat-sub">Del periodo filtrado</div></div>
+        <div class="stat-card"><div class="stat-label">Recuperaciones con gasto</div><div class="stat-value" id="g-st-recs" style="font-size:24px;">—</div><div class="stat-sub">Del periodo filtrado</div></div>
+        <div class="stat-card"><div class="stat-label">Costo promedio</div><div class="stat-value" id="g-st-prom" style="color:var(--success);font-size:24px;">—</div><div class="stat-sub">Por recuperación</div></div>
+      </div>
+
+      <div class="grid-2" style="align-items:start;">
+        <div class="table-wrap">
+          <div class="table-head"><div style="font-size:13px;font-weight:700;">Por recuperación <span style="font-size:11px;font-weight:400;color:var(--muted);">· clic en el folio para ver el desglose</span></div><div id="g-count" style="font-size:12px;color:var(--muted);"></div></div>
+          <div style="overflow-x:auto;">
+            <table class="g-tbl">
+              <thead><tr><th>Folio</th><th>Cliente</th><th>Unidad</th><th>Recuperador</th><th>Pago</th><th class="g-num">Compartido</th><th class="g-num">Directo</th><th class="g-num">Total</th></tr></thead>
+              <tbody id="g-tbody-costos"></tbody>
+            </table>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div class="table-wrap">
+            <div class="table-head"><div style="font-size:13px;font-weight:700;">Por cliente</div></div>
+            <table class="g-tbl">
+              <thead><tr><th>Cliente</th><th class="g-num">Recup.</th><th class="g-num">Total</th><th class="g-num">Promedio</th></tr></thead>
+              <tbody id="g-tbody-clientes"></tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <div class="table-head"><div style="font-size:13px;font-weight:700;">Por recuperador</div></div>
+            <table class="g-tbl">
+              <thead><tr><th>Recuperador</th><th class="g-num">Recuperaciones</th><th class="g-num">Total</th></tr></thead>
+              <tbody id="g-tbody-recuperadores"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== PAGOS A PROVEEDOR ===== -->
+  <div class="page" id="page-pagos">
+    <div class="tabs" style="max-width:460px;">
+      <button class="tab active" id="gp-tab-registrar" onclick="gpTab('registrar')">Registrar factura</button>
+      <button class="tab" id="gp-tab-historial" onclick="gpTab('historial')">Pagos por recuperación</button>
+    </div>
+    <div id="gp-panel-registrar">
+    <div class="grid-2" style="align-items:start;">
+      <div style="display:flex;flex-direction:column;gap:16px;min-width:0;">
+        <div class="card">
+          <div class="card-header"><div class="card-title">1. Factura del proveedor</div><span style="font-size:11px;color:var(--muted);">PDF de la factura (o XML si lo tienes)</span></div>
+          <div class="card-body">
+            <div id="gp-drop"
+                 onclick="document.getElementById('gp-file').click()"
+                 ondragover="event.preventDefault();this.style.borderColor='var(--accent)'"
+                 ondragleave="this.style.borderColor='var(--border2)'"
+                 ondrop="event.preventDefault();this.style.borderColor='var(--border2)';gpCargarArchivo(event.dataTransfer.files[0])"
+                 style="border:2px dashed var(--border2);border-radius:var(--radius-sm);padding:22px;text-align:center;cursor:pointer;background:var(--card2);">
+              <div style="font-size:22px;margin-bottom:4px;">🧾</div>
+              <div style="font-size:12px;color:var(--muted2);">Arrastra la factura del proveedor o haz clic</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:4px;">Cada concepto se asigna a la visita de su unidad en el concentrado</div>
+              <input type="file" id="gp-file" accept=".xml,.pdf" style="display:none;" onchange="gpCargarArchivo(this.files[0]);this.value=''">
+            </div>
+            <div id="gp-info" style="margin-top:12px;"></div>
+            <div id="gp-avisos" style="margin-top:8px;"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">2. Conceptos</div><span id="gp-conc-estado" style="font-size:11px;color:var(--muted);"></span></div>
+          <div class="card-body">
+            <div id="gp-masivo"></div>
+            <div style="overflow-x:auto;">
+              <table class="g-tbl">
+                <thead><tr><th>TK</th><th>Fecha evento</th><th>Tipo</th><th>Localidad</th><th class="g-num">Monto a pagar</th><th>En el concentrado</th><th>Gastos registrados</th></tr></thead>
+                <tbody id="gp-tbody"><tr><td colspan="7" style="text-align:center;padding:22px;color:var(--muted);">Sube una factura</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="position:sticky;top:76px;">
+        <div class="card-header"><div class="card-title">3. Registrar pago</div></div>
+        <div class="card-body">
+          <div class="form-group" style="margin-bottom:10px;">
+            <label class="req">No. de requisición</label>
+            <input type="text" id="gp-req" placeholder="Ej. REQ0004476" oninput="this.value=this.value.toUpperCase().replace(/\s+/g,'');gpRenderResumen()">
+          </div>
+          <div id="gp-resumen"></div>
+          <button class="btn btn-primary" id="gp-btn" style="width:100%;margin-top:14px;justify-content:center;" onclick="gpRegistrar()">Registrar pago en el concentrado</button>
+          <div id="gp-status" style="font-size:12px;color:var(--muted);margin-top:8px;text-align:center;"></div>
+        </div>
+      </div>
+    </div>
+    </div>
+
+    <!-- Pagos por recuperación -->
+    <div id="gp-panel-historial" style="display:none;">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-body" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="form-group" style="width:150px;"><label>Mes</label><select id="ph-f-mes" onchange="phRender()"><option value="">Todos</option></select></div>
+          <div class="form-group" style="width:170px;"><label>Proveedor</label><select id="ph-f-prov" onchange="phRender()"><option value="">Todos</option></select></div>
+          <div class="form-group" style="width:170px;"><label>Cliente</label><select id="ph-f-cliente" onchange="phRender()"><option value="">Todos</option></select></div>
+          <div class="form-group" style="width:170px;"><label>Resultado</label><select id="ph-f-res" onchange="phRender()"><option value="">Todos</option><option value="REC">Recuperado</option><option value="INT">Intento</option><option value="NOREC">No recuperado</option></select></div>
+          <div class="form-group" style="flex:1;min-width:160px;"><label>Buscar</label><input type="text" id="ph-f-buscar" placeholder="TK o requisición" oninput="phRender()"></div>
+          <button class="btn btn-ghost" onclick="phCargar()">↻ Actualizar</button>
+          <button class="btn btn-primary" onclick="phExcel()">⬇ Descargar Excel</button>
+        </div>
+        <div style="font-size:11px;color:var(--muted);padding:0 20px 12px;">El mes filtra los pagos por su <b>mes de requi</b> y los cobros por su <b>mes de registrado al cliente</b>.</div>
+      </div>
+
+      <div class="stats-grid" style="grid-template-columns:repeat(4,1fr);">
+        <div class="stat-card"><div class="stat-label">Pagado a proveedores</div><div class="stat-value" id="ph-st-prov" style="color:var(--accent);font-size:22px;">—</div><div class="stat-sub" id="ph-st-prov-sub">Con IVA</div></div>
+        <div class="stat-card"><div class="stat-label">Unidades</div><div class="stat-value" id="ph-st-uds" style="font-size:22px;">—</div><div class="stat-sub" id="ph-st-uds-sub">—</div></div>
+        <div class="stat-card"><div class="stat-label">Cobrado a cliente</div><div class="stat-value" id="ph-st-cli" style="color:var(--success);font-size:22px;">—</div><div class="stat-sub">Según el concentrado</div></div>
+        <div class="stat-card"><div class="stat-label">Margen</div><div class="stat-value" id="ph-st-margen" style="font-size:22px;">—</div><div class="stat-sub">Cobrado − pagado</div></div>
+      </div>
+
+      <div class="grid-2" style="align-items:start;">
+        <div class="table-wrap">
+          <div class="table-head"><div style="font-size:13px;font-weight:700;">Por recuperación <span style="font-size:11px;font-weight:400;color:var(--muted);">· clic en el TK para ver el desglose</span></div><div id="ph-count" style="font-size:12px;color:var(--muted);"></div></div>
+          <div style="overflow-x:auto;">
+            <table class="g-tbl">
+              <thead><tr><th>TK</th><th>Cliente</th><th>Proveedor</th><th>Resultado</th><th class="g-num">Recuperación</th><th class="g-num">Viáticos</th><th class="g-num">Traslado y dádivas</th><th class="g-num">Total proveedor</th><th class="g-num">Cobro cliente</th><th class="g-num">Margen</th></tr></thead>
+              <tbody id="ph-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div class="table-wrap">
+            <div class="table-head"><div style="font-size:13px;font-weight:700;">Por proveedor</div></div>
+            <table class="g-tbl"><thead><tr><th>Proveedor</th><th class="g-num">Unidades</th><th class="g-num">Total</th><th class="g-num">Promedio</th></tr></thead><tbody id="ph-tbody-prov"></tbody></table>
+          </div>
+          <div class="table-wrap">
+            <div class="table-head"><div style="font-size:13px;font-weight:700;">Por requisición</div></div>
+            <div style="max-height:320px;overflow-y:auto;">
+            <table class="g-tbl"><thead><tr><th>Requisición</th><th>Mes</th><th>Proveedor</th><th class="g-num">Unidades</th><th class="g-num">Total</th></tr></thead><tbody id="ph-tbody-req"></tbody></table>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <div class="table-head"><div style="font-size:13px;font-weight:700;">Por cliente</div></div>
+            <table class="g-tbl"><thead><tr><th>Cliente</th><th class="g-num">Unidades</th><th class="g-num">Pagado</th><th class="g-num">Cobrado</th><th class="g-num">Margen</th></tr></thead><tbody id="ph-tbody-cli"></tbody></table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== COBROS A CLIENTE ===== -->
+  <div class="page" id="page-cobros">
+    <div class="tabs" style="max-width:460px;">
+      <button class="tab active" id="cb-tab-registrar" onclick="cbTab('registrar')">Registrar y pasar al concentrado</button>
+      <button class="tab" id="cb-tab-consulta" onclick="cbTab('consulta')">Cobros por recuperación</button>
+    </div>
+    <div id="cb-panel-registrar">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Cobros y concentrado</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span id="nm-estado" style="font-size:11px;color:var(--muted);">Se registran en la hoja COBROS y de ahí pasan al concentrado</span>
+          <button class="btn btn-ghost btn-sm" onclick="cbAbrirRegistro()">＋ Registrar cobro</button>
+          <button class="btn btn-ghost btn-sm" id="nm-revisar" onclick="nmRevisar()">Revisar cobros</button>
+        </div>
+      </div>
+      <div class="card-body" id="nm-body" style="display:none;">
+        <div id="nm-resumen" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
+        <div id="cb-pendientes" style="margin-bottom:12px;"></div>
+        <div style="overflow-x:auto;max-height:460px;overflow-y:auto;">
+          <table class="g-tbl">
+            <thead><tr><th><input type="checkbox" id="nm-todos" onchange="nmMarcarTodos(this.checked)" style="width:13px;height:13px;padding:0;"></th><th>Unidad</th><th>Fila</th><th>Visita</th><th>Cobros</th><th class="g-num">Recuperación</th><th class="g-num">Viáticos</th><th class="g-num">Viáticos 2</th><th class="g-num">Otros conceptos</th><th class="g-num">Total cliente</th></tr></thead>
+            <tbody id="nm-tbody"></tbody>
+          </table>
+        </div>
+        <div id="nm-sinvisita" style="margin-top:10px;"></div>
+        <div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:12px;">
+          <span id="nm-status" style="font-size:12px;color:var(--muted);"></span>
+          <button class="btn btn-primary" id="nm-btn" onclick="nmAplicar()">Escribir en el concentrado</button>
+        </div>
+      </div>
+    </div>
+    </div>
+
+    <!-- Cobros por recuperación -->
+    <div id="cb-panel-consulta" style="display:none;">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-body" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="form-group" style="width:150px;"><label>Mes de facturación</label><select id="cq-f-mes" onchange="cqRender()"><option value="">Todos</option></select></div>
+          <div class="form-group" style="width:160px;"><label>Cliente</label><select id="cq-f-cliente" onchange="cqRender()"><option value="">Todos</option></select></div>
+          <div class="form-group" style="width:160px;"><label>Evento</label><select id="cq-f-evento" onchange="cqRender()"><option value="">Todos</option><option>Recuperada</option><option>Intento</option><option>No recuperada</option></select></div>
+          <div class="form-group" style="width:170px;"><label>Concepto</label><select id="cq-f-concepto" onchange="cqRender()"><option value="">Todos</option></select></div>
+          <div class="form-group" style="width:170px;"><label>En el concentrado</label><select id="cq-f-conc" onchange="cqRender()"><option value="">Todos</option><option value="si">Ya pasados</option><option value="no">Pendientes de pasar</option></select></div>
+          <div class="form-group" style="flex:1;min-width:150px;"><label>Buscar</label><input type="text" id="cq-f-buscar" placeholder="Unidad o ID de cobro" oninput="cqRender()"></div>
+          <button class="btn btn-ghost" onclick="cqCargar()">↻ Actualizar</button>
+          <button class="btn btn-primary" onclick="cqExcel()">⬇ Descargar Excel</button>
+        </div>
+      </div>
+
+      <div class="stats-grid" style="grid-template-columns:repeat(4,1fr);">
+        <div class="stat-card"><div class="stat-label">Cobrado a cliente</div><div class="stat-value" id="cq-st-total" style="color:var(--success);font-size:22px;">—</div><div class="stat-sub">Sin IVA</div></div>
+        <div class="stat-card"><div class="stat-label">Unidades</div><div class="stat-value" id="cq-st-uds" style="font-size:22px;">—</div><div class="stat-sub" id="cq-st-uds-sub">—</div></div>
+        <div class="stat-card"><div class="stat-label">Promedio</div><div class="stat-value" id="cq-st-prom" style="color:var(--accent);font-size:22px;">—</div><div class="stat-sub">Por unidad</div></div>
+        <div class="stat-card"><div class="stat-label">Pendiente de pasar</div><div class="stat-value" id="cq-st-pend" style="color:var(--warning, #d97706);font-size:22px;">—</div><div class="stat-sub" id="cq-st-pend-sub">Al concentrado</div></div>
+      </div>
+
+      <div class="grid-2" style="align-items:start;">
+        <div class="table-wrap">
+          <div class="table-head"><div style="font-size:13px;font-weight:700;">Por recuperación <span style="font-size:11px;font-weight:400;color:var(--muted);">· clic en la unidad para ver el desglose</span></div><div id="cq-count" style="font-size:12px;color:var(--muted);"></div></div>
+          <div style="overflow-x:auto;">
+            <table class="g-tbl">
+              <thead><tr><th>Unidad</th><th>Cliente</th><th>Evento</th><th class="g-num">Recuperación</th><th class="g-num">Viáticos</th><th class="g-num">Otros conceptos</th><th class="g-num">Total</th><th>Concentrado</th></tr></thead>
+              <tbody id="cq-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div class="table-wrap">
+            <div class="table-head"><div style="font-size:13px;font-weight:700;">Por cliente</div></div>
+            <table class="g-tbl"><thead><tr><th>Cliente</th><th class="g-num">Unidades</th><th class="g-num">Total</th><th class="g-num">Promedio</th></tr></thead><tbody id="cq-tbody-cli"></tbody></table>
+          </div>
+          <div class="table-wrap">
+            <div class="table-head"><div style="font-size:13px;font-weight:700;">Por mes de facturación</div></div>
+            <table class="g-tbl"><thead><tr><th>Mes</th><th class="g-num">Unidades</th><th class="g-num">Total</th></tr></thead><tbody id="cq-tbody-mes"></tbody></table>
+          </div>
+          <div class="table-wrap">
+            <div class="table-head"><div style="font-size:13px;font-weight:700;">Por concepto</div></div>
+            <table class="g-tbl"><thead><tr><th>Concepto</th><th class="g-num">Cobros</th><th class="g-num">Total</th></tr></thead><tbody id="cq-tbody-concepto"></tbody></table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="page" id="page-reportes">
     <div class="two-col" style="margin-bottom:20px;">
       <div class="card">
@@ -2577,7 +2902,7 @@ function showPage(id, btn) {
     }
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
     if(btn) btn.classList.add('active');
-    const titles = {dashboard:'Dashboard',nuevo:'Nuevo evento',casos:'Casos activos',seguimiento:'Seguimiento 48hrs',reportes:'Reportes',integraciones:'Integraciones',historico:'Dashboard',['reporte-historico']:'Reporte histórico'};
+    const titles = {dashboard:'Dashboard',nuevo:'Nuevo evento',casos:'Casos activos',seguimiento:'Seguimiento 48hrs',reportes:'Reportes',integraciones:'Integraciones',historico:'Dashboard',['reporte-historico']:'Reporte histórico',gastos:'Gastos proveedor',pagos:'Pagos a proveedor',cobros:'Cobros a cliente'};
     document.getElementById('page-title').textContent = titles[id]||id;
     if(id==='casos') {
       filterActive = 'proceso';
@@ -2587,6 +2912,9 @@ function showPage(id, btn) {
     if(id==='dashboard') renderDashboard();
     if(id==='seguimiento') renderSeguimiento();
     if(id==='historico') renderHistorico();
+    if(id==='gastos') gInit();
+    if(id==='pagos') gpInit();
+    if(id==='cobros') { if(document.getElementById('cb-panel-consulta').style.display === 'block') cqCargar(); else if(!nmOcupado) nmRevisar(); }
   } catch(e) {
     console.error('showPage error:', e);
   }
@@ -4109,6 +4437,7 @@ async function recuperarDesdeSeguimiento(folio) {
     document.getElementById('rec-icon-sheets').textContent = '✅';
     document.getElementById('rec-step-sheets').style.color = '#059669';
     document.getElementById('rec-step-sheets').innerHTML = `<span>✅</span> Movido a UNIDADES RECUPERADAS`;
+    gActualizarFolioGastos(folio, folioNuevo);
 
     // PASO 3: Subir ticket Zoho Desk
     document.getElementById('rec-icon-ticket').textContent = '🔄';
@@ -5655,6 +5984,7 @@ async function eliminarEnProceso() {
 
 async function finalizarTodo() {
   const btn = document.getElementById('btn-finalizar-todo');
+  const folioEpGastos = window._folioTemp; // se usa para pasar gastos de un caso sin folio al folio final
   if(btn) { btn.disabled = true; btn.textContent = 'Procesando...'; }
 
   const cardEvidencias = document.getElementById('card-evidencias');
@@ -5717,6 +6047,7 @@ async function finalizarTodo() {
   if(cardEvidencias) { cardEvidencias.style.display = 'block'; cardEvidencias.style.opacity = '1'; }
   if(btnEvidencias) btnEvidencias.disabled = false;
   notify('Carpeta Drive creada — puedes subir evidencias ahora', 'success');
+  gDictaminarPorEP(folioEpGastos, _lastFolio);
 
   // 5. Generar PDF (esperar completamente antes de continuar)
   await probarPDF();
@@ -6296,6 +6627,2177 @@ document.addEventListener('DOMContentLoaded', ()=>{
   showPage('casos', navCasos);
   cargarCasosDesdeSheets();
 });
+</script>
+
+<script>
+// ===================== MÓDULO GASTOS DE RECUPERACIÓN =====================
+const G_API = 'https://ain8n.numaris.com/webhook/';
+const G_CATEGORIAS = ['ALIMENTOS','PEAJES','GASOLINA','HOSPEDAJE','TRANSPORTE','OTROS'];
+// Para agregar un recuperador nuevo, súmalo a esta lista
+const G_RECUPERADORES = ['GUILLERMO ECHEGOYEN','JHONATHAN SORIANO','FINDERCARZ'];
+
+// RFC de Numaris como receptor de facturas. Si lo llenas, se rechazan los CFDI emitidos a otro RFC.
+const G_RFC_RECEPTOR = '';
+
+// ClaveProdServ del SAT → concepto (por prefijo). Ajusta con las claves que veas en tus facturas.
+const G_CLAVES_SAT = [
+  ['151015', 'GASOLINA'],
+  ['9011',   'HOSPEDAJE'],
+  ['9010',   'ALIMENTOS'],
+  ['7811',   'TRANSPORTE'],
+];
+// Respaldo por palabras clave en la descripción del concepto
+const G_PALABRAS = [
+  [/caseta|peaje|capufe|autopista|cuota/i, 'PEAJES'],
+  [/gasolina|magna|premium|di[eé]sel|combustible/i, 'GASOLINA'],
+  [/hotel|hospedaje|habitaci[oó]n|motel/i, 'HOSPEDAJE'],
+  [/alimento|consumo|restaurante|comida|desayuno|cena/i, 'ALIMENTOS'],
+  [/uber|didi|taxi|autob[uú]s|transporte|boleto/i, 'TRANSPORTE'],
+];
+
+let gSel = new Set();   // folios seleccionados en la salida
+let gComp = [];         // comprobantes cargados
+let gCostos = [];       // asignaciones leídas para el reporte
+let gGuardando = false;
+let gCasosFinales = [];  // solo casos con folio UR / UNR (ya tienen carpeta)
+let gCargandoCasos = false;
+
+const gEsc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const gMXN = n => '$' + (Number(n) || 0).toLocaleString('es-MX', {minimumFractionDigits:2, maximumFractionDigits:2});
+function gHoy() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0,10); }
+
+async function gInit() {
+  const selRec = document.getElementById('g-recuperador');
+  if(selRec && selRec.options.length <= 1)
+    selRec.innerHTML = '<option value="">Seleccionar...</option>' + G_RECUPERADORES.map(r => `<option>${gEsc(r)}</option>`).join('');
+  const enCostos = document.getElementById('g-panel-costos')?.style.display === 'block';
+  document.getElementById('g-tab-nueva')?.classList.toggle('active', !enCostos);
+  document.getElementById('g-tab-costos')?.classList.toggle('active', enCostos);
+  gRenderComprobantes();
+  document.getElementById('g-lista-casos').innerHTML = '<div style="padding:14px;font-size:12px;color:var(--muted);">Cargando casos...</div>';
+  await gCargarCasosFinales();
+  gRenderListaCasos();
+}
+
+// Los gastos solo se registran para casos cerrados como UR o UNR (cuando ya existe su carpeta)
+async function gCargarCasosFinales() {
+  if(gCargandoCasos) return;
+  gCargandoCasos = true;
+  const [rec, noRec, pend] = await Promise.allSettled([
+    fetch('https://ain8n.numaris.com/webhook/obtener-recuperados').then(r => r.json()),
+    fetch('https://ain8n.numaris.com/webhook/obtener-no-recuperadas').then(r => r.json()),
+    fetch(G_API + 'gastos-pendientes').then(r => r.json())
+  ]);
+  const lista = new Map();
+  // Casos sin folio (PEN-…): van primero
+  if(pend.status === 'fulfilled') {
+    const data = Array.isArray(pend.value) ? pend.value : (pend.value?.rows || []);
+    data.forEach(p => {
+      if(!p.ID_PENDIENTE || String(p.ESTATUS).toUpperCase() !== 'PENDIENTE') return;
+      lista.set(p.ID_PENDIENTE, {
+        folio: p.ID_PENDIENTE, cliente: p.CLIENTE || '—', unidad: p.UNIDAD || '—', placas: p.PLACAS || '',
+        tipoEvento: p.TIPO_EVENTO || '', folioEp: p.FOLIO_EP || '', estado: 'Sin folio'
+      });
+    });
+  }
+  const agregar = (resultado, estado) => {
+    if(resultado.status !== 'fulfilled') return;
+    const data = Array.isArray(resultado.value) ? resultado.value : [resultado.value];
+    data.forEach(c => {
+      const folio = String(c.FOLIO || '').trim();
+      if(!/^UN?R-/i.test(folio) || lista.has(folio)) return;
+      lista.set(folio, {
+        folio,
+        cliente:    c['RAZÓN SOCIAL'] || c['NOMBRE CLIENTE'] || '—',
+        unidad:     c['NICK UNIDAD'] || c['TK'] || '—',
+        placas:     c['PLACAS'] || '',
+        tipoEvento: c['TIPO DE EVENTO'] || '',
+        plataforma: c['PLATAFORMA'] || '',
+        estado
+      });
+    });
+  };
+  agregar(rec, 'Recuperada');
+  agregar(noRec, 'No recuperada');
+  gCasosFinales = [...lista.values()];
+  gCargandoCasos = false;
+  if(rec.status !== 'fulfilled' && noRec.status !== 'fulfilled') notify('No se pudieron cargar los casos UR / UNR', 'warning');
+}
+
+function gTab(t) {
+  document.getElementById('g-panel-nueva').style.display  = t === 'nueva'  ? 'grid'  : 'none';
+  document.getElementById('g-panel-costos').style.display = t === 'costos' ? 'block' : 'none';
+  document.getElementById('g-tab-nueva').classList.toggle('active',  t === 'nueva');
+  document.getElementById('g-tab-costos').classList.toggle('active', t === 'costos');
+  if(t === 'costos') gCargarCostos();
+}
+
+// ---------- Recuperaciones de la salida ----------
+function gCasosDisponibles() { return gCasosFinales; }
+function gCaso(folio) { return gCasosDisponibles().find(c => c.folio === folio) || { folio }; }
+
+function gRenderListaCasos() {
+  const box = document.getElementById('g-lista-casos');
+  if(!box) return;
+  const q = (document.getElementById('g-buscar-caso')?.value || '').toLowerCase().trim();
+  const lista = gCasosDisponibles().filter(c =>
+    !q || [c.folio, c.cliente, c.unidad, c.nick, c.placas].some(v => String(v || '').toLowerCase().includes(q)));
+  const badge = e => e === 'Recuperada' ? 'badge-green' : e === 'Sin folio' ? 'badge-blue' : 'badge-amber';
+  box.innerHTML = lista.length ? lista.slice(0, 200).map(c => {
+    const on = gSel.has(c.folio);
+    return `<label style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);cursor:pointer;background:${on ? '#eff6ff' : '#fff'};font-size:12px;font-weight:400;">
+      <input type="checkbox" data-folio="${gEsc(c.folio)}" ${on ? 'checked' : ''} onchange="gToggleCaso(this.dataset.folio,this.checked)"
+             style="width:14px;height:14px;padding:0;flex-shrink:0;accent-color:var(--accent);">
+      <span style="font-weight:600;color:var(--text);min-width:110px;">${gEsc(c.folio)}</span>
+      <span style="flex:1;color:var(--muted2);">${gEsc(c.cliente || '—')} | ${gEsc(c.unidad || c.nick || '—')}</span>
+      <span class="badge ${badge(c.estado)}">${gEsc(c.estado || '')}</span>
+      ${c.estado === 'Sin folio' ? `<button class="btn btn-ghost btn-sm" data-folio="${gEsc(c.folio)}" onclick="event.preventDefault();event.stopPropagation();gAbrirDictaminar(this.dataset.folio)">Asignar folio</button>` : ''}
+    </label>`;
+  }).join('') : `<div style="padding:14px;font-size:12px;color:var(--muted);">${gCasosFinales.length ? 'Sin coincidencias' : 'No hay casos UR / UNR ni casos sin folio'}</div>`;
+
+  const chips = document.getElementById('g-chips-casos');
+  if(chips) chips.innerHTML = [...gSel].map(f => {
+    const c = gCaso(f);
+    return `<span class="badge badge-blue" style="font-size:12px;padding:4px 6px 4px 10px;">${gEsc(f)} | ${gEsc(c.unidad || c.nick || '')}
+      <button data-folio="${gEsc(f)}" onclick="gToggleCaso(this.dataset.folio,false)" style="background:none;border:none;color:#1d4ed8;cursor:pointer;font-size:12px;">✕</button></span>`;
+  }).join('');
+}
+
+function gToggleCaso(folio, on) {
+  if(on) gSel.add(folio);
+  else {
+    gSel.delete(folio);
+    gComp.forEach(c => { if(c.folioExtra === folio || (c.folioExtra === 'TODAS' && gSel.size < 2)) c.folioExtra = ''; });
+  }
+  gRenderListaCasos();
+  gRenderComprobantes();
+}
+
+// ---------- Carga de comprobantes ----------
+async function gSha256(buf) {
+  try {
+    const h = await crypto.subtle.digest('SHA-256', buf);
+    return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2,'0')).join('');
+  } catch(e) {
+    // Respaldo si el navegador no permite crypto.subtle
+    const v = new Uint8Array(buf); let h = 0;
+    for(let i = 0; i < v.length; i++) h = (h * 31 + v[i]) >>> 0;
+    return 'h' + v.length + '-' + h.toString(16);
+  }
+}
+
+function gBufToB64(buf) {
+  const bytes = new Uint8Array(buf); let s = '';
+  for(let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+async function gAgregarArchivos(files) {
+  for(const f of Array.from(files || [])) {
+    const nombre = f.name || 'imagen.png';
+    const ext = nombre.split('.').pop().toLowerCase();
+    const esXML = ext === 'xml' || (f.type || '').includes('xml');
+    const esPDF = ext === 'pdf' || f.type === 'application/pdf';
+    const esImg = (f.type || '').startsWith('image/');
+    if(!esXML && !esPDF && !esImg) { notify('Formato no soportado: ' + nombre, 'warning'); continue; }
+
+    const buf = await f.arrayBuffer();
+    const hash = await gSha256(buf);
+    if(gComp.some(c => c.hash === hash)) { notify('Ese comprobante ya está en la lista: ' + nombre, 'warning'); continue; }
+
+    const c = {
+      hash, nombre,
+      mime: esXML ? 'application/xml' : esPDF ? 'application/pdf' : 'image/jpeg',
+      b64:  esImg ? await resizeImageToBase64(f, 1600, 1600) : gBufToB64(buf),
+      fecha:'', categoria:'', monto:'', proveedor:'', rfc:'', rfcReceptor:'', uuid:'',
+      tipo:'COMPARTIDO', folioExtra:'', origen:'', confirmado:false, estado:'Leyendo…', error:'', respaldo:null
+    };
+    gComp.push(c);
+    gRenderComprobantes();
+    if(esXML) gLeerXML(c, new TextDecoder('utf-8').decode(buf));
+    else gExtraerIA(c);
+  }
+}
+
+function gCategoria(claves, texto) {
+  // Primero la descripción (una caseta puede venir con clave de transporte), luego la clave SAT
+  for(const [re, cat] of G_PALABRAS) if(re.test(texto || '')) return cat;
+  for(const clave of claves || [])
+    for(const [pref, cat] of G_CLAVES_SAT) if(String(clave).startsWith(pref)) return cat;
+  return '';
+}
+
+// Rango válido: del día 1 del mes anterior a hoy (contempla cambio de año: en enero acepta diciembre)
+function gRangoFecha(fecha) {
+  if(!fecha) return 'ok';
+  const hoy = gHoy();
+  const [y, m] = hoy.split('-').map(Number);
+  const prev = m === 1 ? `${y - 1}-12-01` : `${y}-${String(m - 1).padStart(2, '0')}-01`;
+  if(fecha > hoy || fecha < prev) return 'fuera';
+  return fecha.slice(0, 7) === hoy.slice(0, 7) ? 'ok' : 'anterior';
+}
+
+function gNormFecha(v) {
+  if(!v) return '';
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if(m) return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+  return '';
+}
+
+// CFDI: lectura exacta en el navegador, sin IA
+function gLeerXML(c, txt) {
+  const doc = new DOMParser().parseFromString(txt, 'application/xml');
+  const tag = n => doc.getElementsByTagNameNS('*', n);
+  const comp = tag('Comprobante')[0];
+  if(!comp) {
+    c.estado = ''; c.error = 'El XML no es un CFDI'; c.origen = 'manual';
+    return gRenderComprobantes();
+  }
+  const emisor = tag('Emisor')[0], receptor = tag('Receptor')[0], timbre = tag('TimbreFiscalDigital')[0];
+  const conceptos = Array.from(tag('Concepto'));
+  c.monto       = parseFloat(comp.getAttribute('Total')) || '';
+  c.fecha       = gNormFecha(comp.getAttribute('Fecha'));
+  c.proveedor   = emisor?.getAttribute('Nombre') || '';
+  c.rfc         = emisor?.getAttribute('Rfc') || '';
+  c.rfcReceptor = (receptor?.getAttribute('Rfc') || '').toUpperCase();
+  c.uuid        = (timbre?.getAttribute('UUID') || '').toUpperCase();
+  c.categoria   = gCategoria(conceptos.map(x => x.getAttribute('ClaveProdServ')), conceptos.map(x => x.getAttribute('Descripcion')).join(' ')) || 'OTROS';
+  c.origen      = 'xml';
+  c.estado      = c.proveedor || 'CFDI leído';
+  if(G_RFC_RECEPTOR && c.rfcReceptor !== G_RFC_RECEPTOR.toUpperCase()) c.error = 'Factura emitida a otro RFC (' + c.rfcReceptor + ')';
+  if(!c.error && (!c.fecha || !(c.monto > 0))) c.error = 'El CFDI no trae fecha o total válidos';
+  c.confirmado  = !c.error;
+  gFusionarUUID(c);
+  gRenderComprobantes();
+}
+
+// Fotos y PDF: n8n extrae los datos con IA; la persona confirma
+async function gExtraerIA(c) {
+  try {
+    const res = await fetch(G_API + 'gastos-extraer', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ nombre:c.nombre, mime:c.mime, b64:c.b64, categorias:G_CATEGORIAS })
+    });
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    const cat = String(d.categoria || '').toUpperCase();
+    c.fecha     = gNormFecha(d.fecha);
+    c.monto     = !isNaN(parseFloat(d.monto)) ? parseFloat(d.monto) : '';
+    c.categoria = G_CATEGORIAS.includes(cat) ? cat : (gCategoria([], (d.concepto || '') + ' ' + (d.proveedor || '')) || 'OTROS');
+    c.proveedor = d.proveedor || '';
+    c.uuid      = String(d.uuid || '').toUpperCase();
+    c.origen    = 'ia';
+    c.estado    = 'Revisa y confirma';
+    if(!c.fecha || !(c.monto > 0)) c.error = 'No se leyó fecha o monto. Quítalo y sube una imagen más clara';
+  } catch(e) {
+    c.origen = 'manual';
+    c.error  = 'No se pudo leer. Quítalo y vuelve a subirlo';
+  }
+  gFusionarUUID(c);
+  gRenderComprobantes();
+}
+
+// Si el PDF y el XML son la misma factura, queda un solo gasto con el PDF como respaldo
+function gFusionarUUID(c) {
+  if(!c.uuid) return;
+  const otro = gComp.find(x => x !== c && x.uuid === c.uuid);
+  if(!otro) return;
+  const principal  = otro.origen === 'xml' ? otro : c;
+  const secundario = principal === otro ? c : otro;
+  principal.respaldo = { nombre:secundario.nombre, mime:secundario.mime, b64:secundario.b64 };
+  gComp = gComp.filter(x => x !== secundario);
+  notify(`${secundario.nombre} es la misma factura que ${principal.nombre}. Se adjuntó como respaldo.`, 'info');
+}
+
+function gSet(i, campo, valor) {
+  const c = gComp[i]; if(!c) return;
+  if(campo === 'monto') valor = valor === '' ? '' : parseFloat(valor);
+  c[campo] = valor;
+  // Si faltaba la fecha y ya se capturó, el comprobante vuelve a ser válido (hay que confirmarlo con ✓)
+  if(campo === 'fecha') {
+    if(valor && c.monto > 0 && /fecha/i.test(c.error || '')) c.error = '';
+    if(c.origen !== 'xml') c.confirmado = false;
+  }
+  if(campo === 'tipo' && valor === 'COMPARTIDO') c.folioExtra = '';
+  if(campo === 'tipo' && valor === 'EXTRA' && gSel.size === 1) c.folioExtra = [...gSel][0];
+  gRenderComprobantes();
+}
+
+function gQuitar(i) { gComp.splice(i, 1); gRenderComprobantes(); }
+
+function gRenderComprobantes() {
+  const tb = document.getElementById('g-tbody-comprobantes');
+  if(!tb) return;
+  const folios = [...gSel];
+  const badges = {
+    xml:    '<span class="badge badge-green">CFDI</span>',
+    ia:     '<span class="badge badge-amber">IA</span>',
+    manual: '<span class="badge badge-red">Manual</span>'
+  };
+  tb.innerHTML = gComp.length ? gComp.map((c, i) => {
+    const leyendo = c.estado === 'Leyendo…';
+    const varios = folios.length > 1;
+    // Mes actual: normal. Mes anterior: permitido con aviso. Más atrás o futuro: no se puede guardar.
+    const rango = gRangoFecha(c.fecha);
+    const sospechosa = rango !== 'ok';
+    return `<tr style="${c.error ? 'background:#fef2f2;' : c.confirmado ? '' : 'background:#fffbeb;'}">
+      <td>
+        <div style="font-weight:600;color:var(--text);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${gEsc(c.nombre)}">${gEsc(c.nombre)}</div>
+        <div style="display:flex;gap:5px;align-items:center;margin-top:3px;">
+          ${badges[c.origen] || '<span class="badge badge-gray">…</span>'}
+          <span style="font-size:10px;color:${c.error ? 'var(--danger)' : 'var(--muted)'};max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${gEsc(c.error || c.estado)}">${gEsc(c.error || c.estado)}</span>
+        </div>
+        ${c.respaldo ? `<div style="font-size:10px;color:var(--muted);margin-top:2px;">+ ${gEsc(c.respaldo.nombre)}</div>` : ''}
+      </td>
+      <td style="white-space:nowrap;">${leyendo ? '…' : `
+        <input type="date" value="${gEsc(c.fecha)}" onchange="gSet(${i},'fecha',this.value)"
+               style="width:140px;${rango === 'anterior' ? 'border-color:var(--warning);background:#fffbeb;' : rango === 'fuera' ? 'border-color:var(--danger);background:#fef2f2;' : ''}">
+        ${rango === 'anterior' ? '<div style="font-size:10px;color:var(--warning);margin-top:2px;">Mes anterior</div>' : ''}
+        ${rango === 'fuera' ? '<div style="font-size:10px;color:var(--danger);margin-top:2px;">Fuera de rango. ¿Año correcto?</div>' : ''}`}</td>
+      <td style="color:var(--text);">${leyendo ? '…' : gEsc(c.categoria || '—')}</td>
+      <td class="g-num" style="color:var(--text);font-weight:600;">${leyendo ? '…' : (c.monto > 0 ? gMXN(c.monto) : '—')}</td>
+      <td>${varios ? `<select onchange="gSet(${i},'tipo',this.value)" style="width:115px;">
+        <option value="COMPARTIDO" ${c.tipo === 'COMPARTIDO' ? 'selected' : ''}>Compartido</option>
+        <option value="EXTRA" ${c.tipo === 'EXTRA' ? 'selected' : ''}>Extra</option>
+      </select>` : `<span style="font-size:11px;color:var(--muted);">Individual</span>`}</td>
+      <td>${!varios
+        ? `<span style="font-size:12px;color:var(--text);">${gEsc(folios[0] || '—')}</span>`
+        : c.tipo === 'EXTRA'
+        ? `<select onchange="gSet(${i},'folioExtra',this.value)" style="width:140px;"><option value="">Elegir…</option>${folios.map(f => `<option value="${gEsc(f)}" ${f === c.folioExtra ? 'selected' : ''}>${gEsc(f)}</option>`).join('')}${folios.length > 1 ? `<option value="TODAS" ${c.folioExtra === 'TODAS' ? 'selected' : ''}>Todas (completo c/u)</option>` : ''}</select>`
+        : `<span style="font-size:11px;color:var(--muted);">Se divide</span>`}</td>
+      <td style="text-align:center;"><input type="checkbox" ${c.confirmado ? 'checked' : ''} ${leyendo || c.error ? 'disabled' : ''} title="Datos revisados"
+          onchange="gSet(${i},'confirmado',this.checked)" style="width:15px;height:15px;padding:0;accent-color:var(--success);"></td>
+      <td><button onclick="gQuitar(${i})" title="Quitar" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:14px;">✕</button></td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="8" style="text-align:center;padding:22px;color:var(--muted);">Agrega los comprobantes</td></tr>';
+  gRenderResumen();
+}
+
+// ---------- Reparto ----------
+// Trabaja en centavos: la suma de las partes siempre es igual al comprobante
+function gReparto() {
+  const folios = [...gSel], n = folios.length;
+  const por = {}; folios.forEach(f => por[f] = { compartido:0, extras:0 });
+  const asignaciones = []; let total = 0, sinAsignar = 0, cargado = 0;
+  gComp.forEach(c => {
+    const cent = Math.round((parseFloat(c.monto) || 0) * 100);
+    if(cent <= 0) return;
+    total += cent;
+    if(n === 1) {
+      // Una sola recuperación: todo se carga directo, sin compartir
+      por[folios[0]].extras += cent;
+      cargado += cent;
+      asignaciones.push({ comprobante:c.hash, folio:folios[0], tipo:'INDIVIDUAL', categoria:c.categoria, monto:cent / 100, entre:1 });
+    } else if(c.tipo === 'EXTRA' && c.folioExtra === 'TODAS' && n) {
+      // Cobro parejo: cada recuperación paga el monto completo, sin dividir
+      folios.forEach(f => {
+        por[f].extras += cent;
+        cargado += cent;
+        asignaciones.push({ comprobante:c.hash, folio:f, tipo:'EXTRA', categoria:c.categoria, monto:cent / 100, entre:1 });
+      });
+    } else if(c.tipo === 'EXTRA') {
+      if(por[c.folioExtra]) {
+        cargado += cent;
+        por[c.folioExtra].extras += cent;
+        asignaciones.push({ comprobante:c.hash, folio:c.folioExtra, tipo:'EXTRA', categoria:c.categoria, monto:cent / 100, entre:1 });
+      } else sinAsignar += cent;
+    } else if(n) {
+      cargado += cent;
+      const base = Math.floor(cent / n); let resto = cent - base * n;
+      folios.forEach(f => {
+        const parte = base + (resto > 0 ? 1 : 0); if(resto > 0) resto--;
+        por[f].compartido += parte;
+        asignaciones.push({ comprobante:c.hash, folio:f, tipo:'COMPARTIDO', categoria:c.categoria, monto:parte / 100, entre:n });
+      });
+    } else sinAsignar += cent;
+  });
+  return { folios, por, asignaciones, total: total / 100, sinAsignar: sinAsignar / 100, cargado: cargado / 100 };
+}
+
+function gRenderResumen() {
+  const box = document.getElementById('g-resumen');
+  if(!box) return;
+  const r = gReparto();
+  const pendientes = gComp.filter(c => !c.confirmado || c.error).length;
+  const filas = r.folios.map(f => {
+    const c = gCaso(f), p = r.por[f], t = (p.compartido + p.extras) / 100;
+    return `<tr>
+      <td><div style="font-weight:600;color:var(--text);">${gEsc(f)}</div><div style="font-size:11px;color:var(--muted);">${gEsc(c.cliente || '')} | ${gEsc(c.unidad || c.nick || '')}</div></td>
+      <td class="g-num">${gMXN(p.compartido / 100)}</td>
+      <td class="g-num">${gMXN(p.extras / 100)}</td>
+      <td class="g-num" style="font-weight:700;color:var(--text);">${gMXN(t)}</td>
+    </tr>`;
+  }).join('');
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;">
+      <span style="font-size:12px;color:var(--muted);">Total de comprobantes</span>
+      <span style="font-family:var(--font-head);font-size:22px;font-weight:800;color:var(--accent);">${gMXN(r.total)}</span>
+    </div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:12px;">${gComp.length} comprobante(s) entre ${r.folios.length} recuperación(es)${r.cargado > r.total ? `<br>Cargado a recuperaciones: <b>${gMXN(r.cargado)}</b> (incluye cobros parejos)` : ''}</div>
+    ${r.folios.length ? `<table class="g-tbl"><thead><tr><th>Recuperación</th><th class="g-num">Compartido</th><th class="g-num">Directo</th><th class="g-num">Total</th></tr></thead><tbody>${filas}</tbody></table>`
+      : '<div class="empty" style="padding:24px 10px;"><p>Selecciona las recuperaciones</p></div>'}
+    ${r.sinAsignar > 0 ? `<div style="margin-top:10px;font-size:12px;color:var(--danger);">${gMXN(r.sinAsignar)} sin asignar: elige recuperaciones o la unidad de cada extra.</div>` : ''}
+    ${pendientes ? `<div style="margin-top:8px;font-size:12px;color:var(--warning);">${pendientes} comprobante(s) por revisar.</div>` : ''}`;
+}
+
+// ---------- Guardar ----------
+async function gGuardarSalida() {
+  if(gGuardando) return;
+  const falta = m => { notify(m, 'warning'); };
+  const recuperador = document.getElementById('g-recuperador').value;
+  if(!recuperador) return falta('Selecciona el recuperador');
+  if(!gSel.size) return falta('Selecciona al menos una recuperación');
+  if(!gComp.length) return falta('Agrega los comprobantes');
+  for(const c of gComp) {
+    const n = c.nombre;
+    if(c.estado === 'Leyendo…') return falta('Espera a que termine de leer ' + n);
+    if(c.error) return falta(n + ': ' + c.error);
+    if(!c.fecha || !c.categoria || !(parseFloat(c.monto) > 0)) return falta(n + ': no se leyeron sus datos. Quítalo y vuelve a subirlo');
+    if(gRangoFecha(c.fecha) === 'fuera') return falta(n + ': la fecha debe ser de este mes o del anterior. Corrígela');
+    if(gSel.size > 1 && c.tipo === 'EXTRA' && !gSel.has(c.folioExtra) && c.folioExtra !== 'TODAS') return falta(n + ': elige la unidad del gasto extra');
+    if(!c.confirmado) return falta(n + ': marca ✓ cuando hayas revisado los datos');
+  }
+
+  // La fecha de la salida es la del comprobante más antiguo
+  const fecha = gComp.map(c => c.fecha).sort()[0];
+  const r = gReparto();
+  // La salida se identifica por sus folios: UR-T001+UR-T002_20261111_1432
+  const hora = new Date().toTimeString().slice(0,5).replace(':','');
+  const salidaId = `${r.folios.join('+')}_${fecha.replace(/-/g,'')}_${hora}`;
+  const payload = {
+    salida: {
+      id: salidaId, localidad: '', fecha, recuperador, total: r.total,
+      casos: r.folios.map(f => {
+        const c = gCaso(f);
+        return { folio:f, cliente:c.cliente || '', unidad:c.unidad || c.nick || '', placas:c.placas || '',
+                 tipoEvento:c.tipoEvento || '', estado:c.estado || '', plataforma:c.plataforma || '' };
+      })
+    },
+    comprobantes: gComp.map(c => ({
+      id:c.hash, uuid:c.uuid, rfcEmisor:c.rfc, rfcReceptor:c.rfcReceptor, proveedor:c.proveedor,
+      fecha:c.fecha, categoria:c.categoria, monto:Math.round(parseFloat(c.monto) * 100) / 100,
+      tipo: r.folios.length === 1 ? 'INDIVIDUAL' : c.tipo,
+      folioExtra: r.folios.length === 1 ? r.folios[0] : (c.tipo === 'EXTRA' ? (c.folioExtra || '') : ''),
+      origen:c.origen,
+      archivo:{ nombre:c.nombre, mime:c.mime, b64:c.b64 }, respaldo:c.respaldo
+    })),
+    asignaciones: r.asignaciones
+  };
+
+  const btn = document.getElementById('g-btn-guardar');
+  const st = document.getElementById('g-status');
+  gGuardando = true; btn.disabled = true; btn.textContent = 'Guardando…';
+  st.style.color = 'var(--muted)'; st.textContent = 'Subiendo comprobantes y registrando el reparto…';
+  try {
+    const res = await fetch(G_API + 'gastos-registrar', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    const d = await res.json().catch(() => ({}));
+    if(Array.isArray(d.duplicados) && d.duplicados.length) {
+      gComp.forEach(c => {
+        if(d.duplicados.includes(c.hash) || (c.uuid && d.duplicados.includes(c.uuid))) {
+          c.error = 'Este comprobante ya estaba registrado'; c.confirmado = false;
+        }
+      });
+      gRenderComprobantes();
+      throw new Error(d.duplicados.length + ' comprobante(s) ya estaban registrados. Quítalos y guarda de nuevo.');
+    }
+    if(!res.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + res.status));
+
+    st.style.color = 'var(--success)';
+    st.textContent = 'Gastos guardados';
+    notify('Gastos guardados ✓', 'success');
+    gComp = []; gSel.clear();
+    document.getElementById('g-recuperador').value = '';
+    gRenderListaCasos(); gRenderComprobantes();
+  } catch(e) {
+    st.style.color = 'var(--danger)';
+    st.textContent = e.message;
+    notify('No se guardaron los gastos: ' + e.message, 'warning');
+  } finally {
+    gGuardando = false; btn.disabled = false; btn.textContent = 'Guardar gastos';
+  }
+}
+
+// Ctrl+V en la página de gastos: agrega el comprobante (y evita que caiga en los campos de robo)
+window.addEventListener('paste', e => {
+  const pg = document.getElementById('page-gastos');
+  if(!pg || !pg.classList.contains('active')) return;
+  const files = Array.from(e.clipboardData?.items || []).filter(it => it.kind === 'file').map(it => it.getAsFile()).filter(Boolean);
+  if(!files.length) return;
+  e.preventDefault(); e.stopPropagation();
+  gAgregarArchivos(files);
+}, true);
+
+// ---------- Casos sin folio (PEN-…) ----------
+// Para intentos de recuperación con gastos que aún no se dictaminan como UR / UNR.
+// Al asignarles su folio final, los gastos pasan a ese folio (conservando su fecha) y su carpeta se mueve a la del folio.
+function gModal(html) {
+  const m = document.createElement('div');
+  m.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(15,31,61,0.45);backdrop-filter:blur(4px);';
+  m.innerHTML = `<div style="background:#fff;border-radius:16px;padding:26px;max-width:520px;width:92%;box-shadow:0 20px 60px rgba(15,31,61,0.2);">${html}</div>`;
+  m.addEventListener('click', e => { if(e.target === m) m.remove(); });
+  document.body.appendChild(m);
+  return m;
+}
+
+async function gAbrirPendiente() {
+  const m = gModal(`
+    <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:4px;">Caso sin folio</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:16px;">Para intentos de recuperación que aún no se dictaminan. Recibirá un folio temporal PEN-… y después le asignas su UR o UNR.</div>
+    <div class="form-group" style="margin-bottom:12px;">
+      <label>Caso en proceso (opcional, llena los datos)</label>
+      <select id="gp-ep"><option value="">Cargando…</option></select>
+    </div>
+    <div class="form-grid" style="margin-bottom:12px;">
+      <div class="form-group"><label class="req">Cliente</label><input id="gp-cliente" oninput="this.value=this.value.toUpperCase()"></div>
+      <div class="form-group"><label class="req">Unidad / TK</label><input id="gp-unidad" oninput="this.value=this.value.toUpperCase()"></div>
+      <div class="form-group"><label>Placas <span style="color:var(--muted);font-weight:400;">(opcional)</span></label><input id="gp-placas" oninput="this.value=this.value.toUpperCase()"></div>
+      <div class="form-group"><label class="req">Tipo de evento</label><select id="gp-tipo"><option value="">Seleccionar...</option><option>ROBO</option><option>ABUSO DE CONFIANZA</option><option>RECUPERACIÓN DE CRÉDITO</option></select></div>
+    </div>
+    <div class="form-group" style="margin-bottom:6px;"><label>Nota <span style="color:var(--muted);font-weight:400;">(opcional)</span></label><input id="gp-nota" placeholder="Ej. intento de recuperación en Veracruz"></div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:16px;"><span style="color:var(--danger);">*</span> Obligatorios: cliente, unidad / TK y tipo de evento.</div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button class="btn btn-ghost" id="gp-cancelar">Cancelar</button>
+      <button class="btn btn-primary" id="gp-guardar">Crear caso</button>
+    </div>
+    <div id="gp-status" style="font-size:12px;margin-top:8px;text-align:right;color:var(--muted);"></div>`);
+  m.querySelector('#gp-cancelar').onclick = () => m.remove();
+
+  // Casos en proceso: solo se leen para llenar los datos, la hoja EN PROCESO no se modifica
+  let enProceso = [];
+  try {
+    const d = await fetch('https://ain8n.numaris.com/webhook/obtener-en-proceso').then(r => r.json());
+    enProceso = (Array.isArray(d) ? d : []).map(c => ({
+      folio: c.folio || c.FOLIO_TEMP || '', cliente: c.cliente || c.CLIENTE || '', unidad: c.unidad || c.NICK || '',
+      placas: c.placas || c.PLACAS || '', tipoEvento: c.tipoEvento || c.TIPO_EVENTO || ''
+    })).filter(c => c.folio);
+  } catch(e) {}
+  const sel = m.querySelector('#gp-ep');
+  sel.innerHTML = '<option value="">— Ninguno, capturar datos —</option>' +
+    enProceso.map((c, i) => `<option value="${i}">${gEsc(c.folio)} | ${gEsc(c.cliente)} | ${gEsc(c.unidad)}</option>`).join('');
+  sel.onchange = () => {
+    const c = enProceso[sel.value]; if(!c) return;
+    m.querySelector('#gp-cliente').value = String(c.cliente).toUpperCase();
+    m.querySelector('#gp-unidad').value  = String(c.unidad).toUpperCase();
+    m.querySelector('#gp-placas').value  = String(c.placas === '—' ? '' : c.placas).toUpperCase();
+    m.querySelector('#gp-tipo').value    = c.tipoEvento;
+  };
+
+  m.querySelector('#gp-guardar').onclick = async () => {
+    const v = id => m.querySelector(id).value.trim();
+    const datos = { cliente:v('#gp-cliente'), unidad:v('#gp-unidad'), placas:v('#gp-placas'), tipoEvento:v('#gp-tipo'),
+                    nota:v('#gp-nota'), folioEp: enProceso[sel.value]?.folio || '' };
+    if(!datos.cliente || !datos.unidad || !datos.tipoEvento) { notify('Completa cliente, unidad y tipo de evento', 'warning'); return; }
+    const btn = m.querySelector('#gp-guardar'), st = m.querySelector('#gp-status');
+    btn.disabled = true; st.textContent = 'Creando caso y carpeta…';
+    try {
+      const res = await fetch(G_API + 'gastos-pendiente-crear', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(datos) });
+      const d = await res.json().catch(() => ({}));
+      if(!res.ok || !d.id) throw new Error(d.error || ('HTTP ' + res.status));
+      m.remove();
+      notify(`Caso ${d.id} creado`, 'success');
+      await gCargarCasosFinales();
+      gSel.add(d.id);
+      gRenderListaCasos(); gRenderComprobantes();
+    } catch(e) {
+      st.style.color = 'var(--danger)'; st.textContent = 'No se creó: ' + e.message; btn.disabled = false;
+    }
+  };
+}
+
+function gAbrirDictaminar(pendiente) {
+  const p = gCaso(pendiente);
+  const finales = gCasosFinales.filter(c => c.estado !== 'Sin folio');
+  const m = gModal(`
+    <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:4px;">Asignar folio a ${gEsc(pendiente)}</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:16px;">${gEsc(p.cliente || '')} | ${gEsc(p.unidad || '')}. Sus gastos pasarán al folio elegido con la misma fecha, y su carpeta se moverá a la carpeta de ese folio.</div>
+    <div class="form-group" style="margin-bottom:8px;"><label class="req">Folio dictaminado</label>
+      <input id="gd-buscar" placeholder="Buscar folio, cliente o unidad" style="margin-bottom:6px;">
+      <select id="gd-folio" size="6" style="height:auto;"></select>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
+      <button class="btn btn-ghost" id="gd-cancelar">Cancelar</button>
+      <button class="btn btn-primary" id="gd-ok">Asignar folio</button>
+    </div>
+    <div id="gd-status" style="font-size:12px;margin-top:8px;text-align:right;color:var(--muted);"></div>`);
+  const sel = m.querySelector('#gd-folio');
+  const pintar = q => {
+    q = (q || '').toLowerCase();
+    sel.innerHTML = finales.filter(c => !q || [c.folio, c.cliente, c.unidad].some(x => String(x || '').toLowerCase().includes(q)))
+      .slice(0, 200).map(c => `<option value="${gEsc(c.folio)}">${gEsc(c.folio)} | ${gEsc(c.cliente)} | ${gEsc(c.unidad)}</option>`).join('');
+  };
+  pintar('');
+  m.querySelector('#gd-buscar').oninput = e => pintar(e.target.value);
+  m.querySelector('#gd-cancelar').onclick = () => m.remove();
+  m.querySelector('#gd-ok').onclick = async () => {
+    const folio = sel.value;
+    if(!folio) { notify('Elige el folio UR o UNR', 'warning'); return; }
+    const btn = m.querySelector('#gd-ok'), st = m.querySelector('#gd-status');
+    btn.disabled = true; st.textContent = 'Moviendo gastos y carpeta…';
+    try {
+      const res = await fetch(G_API + 'gastos-dictaminar', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ pendiente, folio }) });
+      const d = await res.json().catch(() => ({}));
+      if(!res.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + res.status));
+      m.remove();
+      gSel.delete(pendiente);
+      notify(`${pendiente} quedó como ${folio}`, 'success');
+      await gCargarCasosFinales();
+      gRenderListaCasos(); gRenderComprobantes();
+    } catch(e) {
+      st.style.color = 'var(--danger)'; st.textContent = 'No se asignó: ' + e.message; btn.disabled = false;
+    }
+  };
+}
+
+// Si el caso sin folio se creó desde un caso en proceso, al cerrarlo se le asigna su folio solo
+function gDictaminarPorEP(folioEp, folio) {
+  if(!folioEp || !folio || folio === '—') return;
+  fetch(G_API + 'gastos-dictaminar', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ folioEp, folio })
+  }).catch(() => {});
+}
+
+// ---------- Exportar a Excel con el formato de las hojas de gastos (respeta los filtros) ----------
+async function gCargarExcelJS() {
+  if(window.ExcelJS) return;
+  await new Promise((ok, err) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+    sc.onload = ok; sc.onerror = () => err(new Error('No se pudo cargar el generador de Excel'));
+    document.head.appendChild(sc);
+  });
+}
+
+async function gExportarExcel() {
+  const filas = gFilasFiltradas().slice().sort((a, b) =>
+    String(a.folio).localeCompare(String(b.folio)) || String(a.fecha).localeCompare(String(b.fecha)));
+  if(!filas.length) { notify('No hay gastos con los filtros actuales', 'warning'); return; }
+  try { await gCargarExcelJS(); } catch(e) { notify(e.message, 'warning'); return; }
+
+  // Estilo tomado del formato de gastos por unidad
+  const MONEDA = '_-"$"* #,##0.00_-;\\-"$"* #,##0.00_-;_-"$"* "-"??_-;_-@_-';
+  const GRIS = 'FFD9D9D9', VERDE = 'FF92D050', GRIS_NR = 'FFBFBFBF', AZUL = 'FFDDEBF7';
+  const relleno = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+  const borde = (t = 'thin') => ({ top: { style: t }, left: { style: t }, bottom: { style: t }, right: { style: t } });
+  const centro = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  const fechaXL = f => { const [y, m, d] = String(f || '').split('-').map(Number); return y ? new Date(Date.UTC(y, m - 1, d)) : ''; };
+  const estatus = folio => /^UR-/i.test(folio) ? ['RECUPERADO', VERDE] : /^UNR-/i.test(folio) ? ['NO RECUPERADO', GRIS_NR] : ['SIN DICTAMINAR', AZUL];
+  const reparto = r => { const t = String(r.tipo || '').toUpperCase(); return t === 'COMPARTIDO' ? `Compartido ÷ ${r.entre || ''}` : t === 'EXTRA' ? 'Extra' : 'Individual'; };
+  const tipoComp = r => String(r.origen || '').toUpperCase() === 'XML' ? 'factura' : 'ticket';
+  const celda = (ws, ref, valor, est = {}) => { const c = ws.getCell(ref); c.value = valor; Object.assign(c, est); return c; };
+  const encabezado = (ws, fila, textos, tam = 14) => textos.forEach((t, i) => {
+    const c = ws.getRow(fila).getCell(i + 1);
+    c.value = t; c.font = { bold: true, size: tam }; c.fill = relleno(GRIS); c.border = borde('medium'); c.alignment = centro;
+  });
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'RecoverOps';
+  const mes = document.getElementById('g-f-mes').value;
+  const cliF = document.getElementById('g-f-cliente').value;
+  const rcpF = document.getElementById('g-f-recuperador').value;
+
+  // ===== RESUMEN =====
+  const wr = wb.addWorksheet('RESUMEN', { views: [{ showGridLines: false }] });
+  wr.columns = [{ width: 44 }, { width: 18 }, { width: 18 }, { width: 18 }];
+  wr.mergeCells('A1:D2');
+  celda(wr, 'A1', 'GASTOS DE RECUPERACIÓN', { font: { bold: true, italic: true, size: 18 }, alignment: centro });
+  [['Mes', mes || 'Todos'], ['Cliente', cliF || 'Todos'], ['Recuperador', rcpF || 'Todos']].forEach(([k, v], i) => {
+    celda(wr, `A${4 + i}`, k, { font: { bold: true }, border: borde(), alignment: centro });
+    celda(wr, `B${4 + i}`, v, { font: { bold: true }, border: borde(), alignment: centro });
+  });
+  const agrupar = clave => {
+    const m = new Map();
+    filas.forEach(r => { const k = clave(r) || '—'; const o = m.get(k) || { folios: new Set(), total: 0 }; o.folios.add(r.folio); o.total += Number(r.monto) || 0; m.set(k, o); });
+    return [...m.entries()].sort((a, b) => b[1].total - a[1].total);
+  };
+  let fr = 9;
+  [['Por cliente', agrupar(r => r.cliente)], ['Por recuperador', agrupar(r => r.recuperador)],
+   ['Por concepto', agrupar(r => (r.categoria || '').toLowerCase())], ['Por unidad', agrupar(r => `${r.folio}  |  ${r.unidad || ''}`)]
+  ].forEach(([titulo, datos]) => {
+    encabezado(wr, fr, [titulo, 'Recuperaciones', 'Total', 'Promedio'], 12);
+    const ini = fr + 1;
+    datos.forEach(([k, o]) => {
+      fr++;
+      const row = wr.getRow(fr);
+      row.values = [k, o.folios.size, o.total, { formula: `C${fr}/B${fr}` }];
+      row.eachCell({ includeEmpty: true }, (c, n) => { if(n <= 4) { c.border = borde(); c.alignment = centro; if(n >= 3) c.numFmt = MONEDA; } });
+    });
+    fr++;
+    const tot = wr.getRow(fr);
+    tot.values = ['Total', { formula: `SUM(B${ini}:B${fr - 1})` }, { formula: `SUM(C${ini}:C${fr - 1})` }, ''];
+    for(let n = 1; n <= 4; n++) { const c = tot.getCell(n); c.font = { bold: true }; c.fill = relleno(GRIS); c.border = borde(); c.alignment = centro; if(n >= 3) c.numFmt = MONEDA; }
+    fr += 3;
+  });
+
+  // ===== GLOBAL =====
+  const wg = wb.addWorksheet('GLOBAL', { views: [{ state: 'frozen', ySplit: 1, showGridLines: false }] });
+  const colG = ['Fecha', 'Folio', 'Cliente', 'Tkt', 'Recuperador', 'Concepto', 'Proveedor', 'Reparto', 'Monto', 'Monto autorizado', 'Tipo de comprobante', 'Comprobante', 'Requisición de pago'];
+  wg.columns = [13, 14, 30, 18, 22, 14, 26, 15, 15, 18, 20, 13, 24].map(w => ({ width: w }));
+  encabezado(wg, 1, colG, 12);
+  filas.forEach((r, i) => {
+    const row = wg.getRow(i + 2);
+    row.values = [fechaXL(r.fecha), r.folio, r.cliente || '', r.unidad || '', r.recuperador || '', (r.categoria || '').toLowerCase(),
+      r.proveedor || '', reparto(r), Number(r.montoComprobante) || null, Number(r.monto) || 0, tipoComp(r),
+      r.link ? { text: 'Ver', hyperlink: r.link } : '', r.requiPago || 'Pendiente'];
+    for(let n = 1; n <= colG.length; n++) {
+      const c = row.getCell(n); c.border = borde(); c.alignment = centro; c.font = { size: n === 6 ? 10 : 11 };
+      if(n === 1) c.numFmt = 'dd/mm/yyyy';
+      if(n === 9 || n === 10) c.numFmt = MONEDA;
+      if(n === 12 && r.link) c.font = { color: { argb: 'FF0563C1' }, underline: true };
+    }
+  });
+  const ftG = filas.length + 2, totG = wg.getRow(ftG);
+  totG.getCell(1).value = 'Total';
+  totG.getCell(10).value = { formula: `SUM(J2:J${ftG - 1})` };
+  for(let n = 1; n <= colG.length; n++) { const c = totG.getCell(n); c.font = { bold: true }; c.fill = relleno(GRIS); c.border = borde(); c.alignment = centro; if(n === 10) c.numFmt = MONEDA; }
+  wg.autoFilter = { from: 'A1', to: `M${ftG - 1}` };
+
+  // ===== Una hoja por unidad (formato de la hoja de gastos) =====
+  const porFolio = new Map();
+  filas.forEach(r => { if(!porFolio.has(r.folio)) porFolio.set(r.folio, []); porFolio.get(r.folio).push(r); });
+  const usados = new Set(['RESUMEN', 'GLOBAL']);
+  porFolio.forEach((rs, folio) => {
+    const f0 = rs[0];
+    let nombre = `${folio} ${f0.unidad || ''}`.replace(/[\\/?*\[\]:]/g, '-').trim().slice(0, 31), k = 2;
+    while(usados.has(nombre)) nombre = `${folio}-${k++}`.slice(0, 31);
+    usados.add(nombre);
+    const ws = wb.addWorksheet(nombre, { views: [{ showGridLines: false }] });
+    ws.columns = [23, 37, 26, 15, 20, 24, 16, 16].map(w => ({ width: w }));
+
+    // Título: mes del primer gasto
+    ws.mergeCells('B1:C2');
+    const [y, m] = String(f0.fecha || '').split('-').map(Number);
+    celda(ws, 'B1', y ? new Date(Date.UTC(y, m - 1, 1)) : '', { numFmt: 'mmm-yy', font: { bold: true, italic: true, size: 18 }, alignment: centro });
+
+    // Datos del caso
+    const recs = [...new Set(rs.map(r => r.recuperador).filter(Boolean))].join(', ');
+    [['Solicitado', f0.cliente || ''], ['Folio', folio], ['Recuperador', recs], ['Tkt', f0.unidad || '']].forEach(([lab, val], i) => {
+      celda(ws, `A${4 + i}`, lab, { font: { bold: true }, border: borde(), alignment: centro });
+      celda(ws, `B${4 + i}`, val, { font: { bold: true }, border: borde(), alignment: centro });
+    });
+    const [txtEst, colEst] = estatus(folio);
+    ws.mergeCells('C4:E4');
+    celda(ws, 'C4', txtEst, { font: { bold: true }, fill: relleno(colEst), border: borde('medium'), alignment: centro });
+    ws.mergeCells('C5:E7');
+    celda(ws, 'C5', f0.tipoEvento || '', { font: { bold: true, size: 12 }, border: borde('medium'), alignment: centro });
+
+    // Tabla de gastos
+    const cols = ['Folio factura', 'Fecha', 'Concepto', 'Monto', 'Monto autorizado', 'Tipo de comprobante', 'Reparto', 'Comprobante'];
+    encabezado(ws, 10, cols);
+    rs.forEach((r, i) => {
+      const row = ws.getRow(11 + i);
+      row.values = [r.uuid ? String(r.uuid).slice(0, 8) : '', fechaXL(r.fecha), (r.categoria || '').toLowerCase() + (r.proveedor ? ` (${r.proveedor})` : ''),
+        Number(r.montoComprobante) || null, Number(r.monto) || 0, tipoComp(r), reparto(r), r.link ? { text: 'Ver', hyperlink: r.link } : ''];
+      for(let n = 1; n <= cols.length; n++) {
+        const c = row.getCell(n); c.border = borde(); c.alignment = centro; c.font = { size: n === 3 ? 10 : 11 };
+        if(n === 2) c.numFmt = 'dd/mm/yyyy';
+        if(n === 4 || n === 5) c.numFmt = MONEDA;
+        if(n === 8 && r.link) c.font = { color: { argb: 'FF0563C1' }, underline: true };
+      }
+    });
+    // Dos filas vacías con borde y el total
+    const ult = 10 + rs.length;
+    for(let e = 1; e <= 2; e++) for(let n = 1; n <= cols.length; n++) ws.getRow(ult + e).getCell(n).border = borde();
+    const ft = ult + 3, tot = ws.getRow(ft);
+    tot.getCell(1).value = 'Total';
+    tot.getCell(4).value = { formula: `SUM(D11:D${ft - 1})` };
+    tot.getCell(5).value = { formula: `SUM(E11:E${ft - 1})` };
+    for(let n = 1; n <= cols.length; n++) { const c = tot.getCell(n); c.font = { bold: true }; c.fill = relleno(GRIS); c.border = borde(); c.alignment = centro; if(n === 4 || n === 5) c.numFmt = MONEDA; }
+
+    // Leyenda de colores
+    const fl = ft + 4;
+    celda(ws, `A${fl}`, 'Colores.', { alignment: centro });
+    [['recuperado', VERDE], ['no recuperado', GRIS_NR], ['sin dictaminar', AZUL]].forEach(([t, c], i) =>
+      celda(ws, `A${fl + 1 + i}`, t, { fill: relleno(c), alignment: centro }));
+  });
+
+  const nombreArchivo = ['GASTOS_RECUPERACION', mes || 'TODO', cliF, rcpF].filter(Boolean).join('_').replace(/\s+/g, '_') + '.xlsx';
+  const buf = await wb.xlsx.writeBuffer();
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const a = document.createElement('a'); a.href = url; a.download = nombreArchivo; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  notify('Excel descargado: ' + nombreArchivo, 'success');
+}
+
+// ---------- Desglose de una recuperación ----------
+function gDetalle(folio) {
+  const mes = document.getElementById('g-f-mes').value;
+  const filas = gCostos.filter(r => r.folio === folio && (!mes || !r.fecha || String(r.fecha).startsWith(mes)))
+    .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+  if(!filas.length) return;
+  const f0 = filas[0];
+  const total = filas.reduce((s, r) => s + (parseFloat(r.monto) || 0), 0);
+  const porCat = {};
+  filas.forEach(r => { porCat[r.categoria || 'OTROS'] = (porCat[r.categoria || 'OTROS'] || 0) + (parseFloat(r.monto) || 0); });
+  const tipoTxt = r => {
+    const t = String(r.tipo || '').toUpperCase();
+    if(t === 'COMPARTIDO') return `Compartido ÷ ${r.entre || '?'}`;
+    if(t === 'EXTRA') return 'Extra';
+    return 'Individual';
+  };
+  const m = gModal(`
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px;">
+      <div>
+        <div style="font-size:16px;font-weight:700;color:var(--text);">${gEsc(folio)}</div>
+        <div style="font-size:12px;color:var(--muted);">${gEsc(f0.cliente || '—')} | ${gEsc(f0.unidad || '—')}${mes ? ' · ' + gEsc(mes) : ''}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:11px;color:var(--muted);">Total</div>
+        <div style="font-family:var(--font-head);font-size:20px;font-weight:800;color:var(--accent);">${gMXN(total)}</div>
+      </div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
+      ${Object.entries(porCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `<span class="badge badge-gray">${gEsc(c)}: ${gMXN(v)}</span>`).join('')}
+    </div>
+    <div style="max-height:55vh;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-sm);">
+      <table class="g-tbl">
+        <thead><tr><th>Fecha</th><th>Concepto</th><th>Proveedor</th><th>Tipo</th><th>Recuperador</th><th class="g-num">Comprobante</th><th class="g-num">Le toca</th><th>Pago</th><th></th></tr></thead>
+        <tbody>${filas.map(r => `
+          <tr>
+            <td style="white-space:nowrap;">${gEsc(String(r.fecha || '').split('-').reverse().join('/'))}</td>
+            <td>${gEsc(r.categoria || '—')}</td>
+            <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${gEsc(r.proveedor || '')}">${gEsc(r.proveedor || '—')}</td>
+            <td style="white-space:nowrap;">${gEsc(tipoTxt(r))}</td>
+            <td>${gEsc(r.recuperador || '—')}</td>
+            <td class="g-num">${r.montoComprobante ? gMXN(r.montoComprobante) : '—'}</td>
+            <td class="g-num" style="font-weight:700;color:var(--text);">${gMXN(r.monto)}</td>
+            <td style="white-space:nowrap;">${r.requiPago ? `<span class="badge badge-green">${gEsc(r.requiPago)}</span>` : '<span class="badge badge-amber">Pendiente</span>'}</td>
+            <td>${r.link ? `<a href="${gEsc(r.link)}" target="_blank" style="font-size:11px;color:var(--accent);">Ver</a>` : ''}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px;"><button class="btn btn-ghost" id="gdt-cerrar">Cerrar</button></div>`);
+  m.firstElementChild.style.maxWidth = '900px';
+  m.querySelector('#gdt-cerrar').onclick = () => m.remove();
+}
+
+// Cuando una UNR se recupera y pasa a UR, sus gastos se mueven al folio nuevo
+function gActualizarFolioGastos(anterior, nuevo) {
+  if(!anterior || !nuevo || nuevo === '—' || anterior === nuevo) return;
+  fetch(G_API + 'gastos-actualizar-folio', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ folio_anterior: anterior, folio_nuevo: nuevo })
+  }).catch(() => {});
+}
+
+// ---------- Costo por recuperación ----------
+async function gCargarCostos() {
+  const mes = document.getElementById('g-f-mes').value;
+  const tb = document.getElementById('g-tbody-costos');
+  if(tb) tb.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--muted);">Cargando…</td></tr>';
+  try {
+    const res = await fetch(G_API + 'gastos-costos?mes=' + encodeURIComponent(mes));
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    gCostos = Array.isArray(d) ? d : (d.rows || []);
+  } catch(e) {
+    gCostos = [];
+    notify('No se pudieron cargar los costos: ' + e.message, 'warning');
+  }
+  const sel = document.getElementById('g-f-cliente');
+  const actual = sel.value;
+  const clientes = [...new Set(gCostos.map(r => r.cliente).filter(Boolean))].sort();
+  sel.innerHTML = '<option value="">Todos</option>' + clientes.map(c => `<option ${c === actual ? 'selected' : ''}>${gEsc(c)}</option>`).join('');
+  const selR = document.getElementById('g-f-recuperador');
+  const actualR = selR.value;
+  const recs = [...new Set([...G_RECUPERADORES, ...gCostos.map(r => r.recuperador).filter(Boolean)])].sort();
+  selR.innerHTML = '<option value="">Todos</option>' + recs.map(r => `<option ${r === actualR ? 'selected' : ''}>${gEsc(r)}</option>`).join('');
+  gRenderCostos();
+}
+
+function gFilasFiltradas() {
+  const mes = document.getElementById('g-f-mes').value;
+  const cli = document.getElementById('g-f-cliente').value;
+  const rcp = document.getElementById('g-f-recuperador').value;
+  const q = (document.getElementById('g-f-buscar').value || '').toLowerCase().trim();
+  return gCostos.filter(r =>
+    (!mes || !r.fecha || String(r.fecha).startsWith(mes)) &&
+    (!cli || r.cliente === cli) &&
+    (!rcp || r.recuperador === rcp) &&
+    (!q || [r.folio, r.unidad, r.localidad, r.cliente, r.recuperador].some(v => String(v || '').toLowerCase().includes(q))));
+}
+
+function gRenderCostos() {
+  const filas = gFilasFiltradas();
+  // Una recuperación puede tener varias salidas (visita 1, visita 2…): se suman
+  const por = new Map(); const salidas = new Set();
+  filas.forEach(r => {
+    if(!por.has(r.folio)) por.set(r.folio, { folio:r.folio, cliente:r.cliente || '—', unidad:r.unidad || '—', localidades:new Set(), recuperadores:new Set(), salidas:new Set(), compartido:0, extras:0, pagado:0, pendiente:0 });
+    const o = por.get(r.folio), m = parseFloat(r.monto) || 0;
+    if(String(r.tipo).toUpperCase() === 'COMPARTIDO') o.compartido += m; else o.extras += m;
+    if(r.localidad) o.localidades.add(r.localidad);
+    if(r.recuperador) o.recuperadores.add(r.recuperador);
+    if(r.requiPago) o.pagado += m; else o.pendiente += m;
+    if(r.salidaId) { o.salidas.add(r.salidaId); salidas.add(r.salidaId); }
+  });
+  const recs = [...por.values()].map(o => ({ ...o, total:o.compartido + o.extras })).sort((a, b) => b.total - a.total);
+  const total = recs.reduce((s, o) => s + o.total, 0);
+
+  document.getElementById('g-st-total').textContent = gMXN(total);
+  document.getElementById('g-st-recs').textContent = recs.length;
+  document.getElementById('g-st-prom').textContent = recs.length ? gMXN(total / recs.length) : '—';
+  document.getElementById('g-count').textContent = recs.length + ' recuperaciones';
+
+  document.getElementById('g-tbody-costos').innerHTML = recs.length ? recs.map(o => `
+    <tr data-folio="${gEsc(o.folio)}" onclick="gDetalle(this.dataset.folio)" style="cursor:pointer;" title="Ver desglose">
+      <td style="font-weight:600;color:var(--accent);text-decoration:underline;">${gEsc(o.folio)}</td>
+      <td>${gEsc(o.cliente)}</td>
+      <td>${gEsc(o.unidad)}</td>
+      <td>${gEsc([...o.recuperadores].join(', ') || '—')}</td>
+      <td>${o.pendiente < 0.01 ? '<span class="badge badge-green">Pagado</span>' : o.pagado < 0.01 ? '<span class="badge badge-amber">Pendiente</span>' : `<span class="badge badge-blue">Parcial</span><div style="font-size:10px;color:var(--muted);">Falta ${gMXN(o.pendiente)}</div>`}</td>
+      <td class="g-num">${gMXN(o.compartido)}</td>
+      <td class="g-num">${gMXN(o.extras)}</td>
+      <td class="g-num" style="font-weight:700;color:var(--text);">${gMXN(o.total)}</td>
+    </tr>`).join('') : '<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--muted);">Sin gastos registrados en este periodo</td></tr>';
+
+  // Por recuperador: salidas, recuperaciones y gasto
+  const porRec = new Map();
+  filas.forEach(r => {
+    const k = r.recuperador || 'SIN RECUPERADOR';
+    const o = porRec.get(k) || { salidas:new Set(), folios:new Set(), total:0 };
+    if(r.salidaId) o.salidas.add(r.salidaId);
+    o.folios.add(r.folio);
+    o.total += parseFloat(r.monto) || 0;
+    porRec.set(k, o);
+  });
+  const rr = [...porRec.entries()].sort((a, b) => b[1].total - a[1].total);
+  document.getElementById('g-tbody-recuperadores').innerHTML = rr.length ? rr.map(([nombre, o]) => `
+    <tr>
+      <td style="font-weight:600;color:var(--text);">${gEsc(nombre)}</td>
+      <td class="g-num">${o.folios.size}</td>
+      <td class="g-num">${gMXN(o.total)}</td>
+    </tr>`).join('') : '<tr><td colspan="3" style="text-align:center;padding:30px;color:var(--muted);">—</td></tr>';
+
+  const porCliente = new Map();
+  recs.forEach(o => {
+    const c = porCliente.get(o.cliente) || { n:0, total:0 };
+    c.n++; c.total += o.total; porCliente.set(o.cliente, c);
+  });
+  const cl = [...porCliente.entries()].sort((a, b) => b[1].total - a[1].total);
+  document.getElementById('g-tbody-clientes').innerHTML = cl.length ? cl.map(([nombre, c]) => `
+    <tr>
+      <td style="font-weight:600;color:var(--text);">${gEsc(nombre)}</td>
+      <td class="g-num">${c.n}</td>
+      <td class="g-num">${gMXN(c.total)}</td>
+      <td class="g-num">${gMXN(c.total / c.n)}</td>
+    </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;padding:30px;color:var(--muted);">—</td></tr>';
+}
+</script>
+<script>
+// ===================== MÓDULO PAGOS A PROVEEDOR =====================
+// Lee la factura del proveedor (un concepto por unidad), ubica la visita en CONCENTRADO GENERAL
+// por TK y fecha del evento, y llena los datos del pago. Si la visita no existe, crea la fila.
+const GP_MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const GP_MES_TXT = { ENE:1, JAN:1, FEB:2, MAR:3, ABR:4, APR:4, MAY:5, JUN:6, JUL:7, AGO:8, AUG:8, SEP:9, SET:9, OCT:10, NOV:11, DIC:12, DEC:12 };
+// Nombre del proveedor como aparece en la columna "Empresa de recuperacion"
+const GP_PROVEEDORES = [
+  [/SORIANO/i, 'Jhonatahan S'],
+  [/ECHEGOYEN/i, 'Guillermo E'],
+  [/FINDERCAR/i, 'Findercarz'],
+];
+const GP_ESTADOS = [
+  [/CDMX|CIUDAD DE MEXICO|CIUDAD DE MÉXICO|\bDF\b/, 'Ciudad de México'], [/EDOMEX|EDO\.?\s*(?:DE\s*)?MEX|ESTADO DE MEXICO|ESTADO DE MÉXICO|TOLUCA|CHALCO|ECATEPEC|NEZAHUALCOYOTL|NEZA\b|NAUCALPAN|TLALNEPANTLA|IXTAPALUCA|TEXCOCO|CUAUTITLAN|TECAMAC|COACALCO|METEPEC/, 'Estado de México'],
+  [/QUERETARO|QUERÉTARO|\bQRO\b/, 'Querétaro'], [/PACHUCA|HIDALGO|\bHGO\b/, 'Hidalgo'], [/TLAXCALA/, 'Tlaxcala'], [/PUEBLA/, 'Puebla'],
+  [/GUADALAJARA|JALISCO|\bJAL\b/, 'Jalisco'], [/MONTERREY|NUEVO LEON|NUEVO LEÓN|\bNL\b/, 'Nuevo León'], [/SALTILLO|COAHUILA/, 'Coahuila'],
+  [/VERACRUZ|\bVER\b/, 'Veracruz'], [/GUANAJUATO|LEON|LEÓN|\bGTO\b/, 'Guanajuato'], [/AGUASCALIENTES|\bAGS\b/, 'Aguascalientes'],
+  [/MORELIA|MICHOACAN|MICHOACÁN/, 'Michoacán'], [/CUERNAVACA|MORELOS/, 'Morelos'], [/DURANGO/, 'Durango'], [/SINALOA|CULIACAN|CULIACÁN|MAZATLAN|MAZATLÁN/, 'Sinaloa'],
+  [/CHIHUAHUA|JUAREZ|JUÁREZ/, 'Chihuahua'], [/SONORA|HERMOSILLO/, 'Sonora'], [/TAMAULIPAS|REYNOSA|TAMPICO/, 'Tamaulipas'], [/SAN LUIS POTOSI|SAN LUIS POTOSÍ|\bSLP\b/, 'San Luis Potosí'],
+  [/OAXACA/, 'Oaxaca'], [/GUERRERO|ACAPULCO/, 'Guerrero'], [/QUINTANA ROO|CANCUN|CANCÚN/, 'Quintana Roo'], [/YUCATAN|YUCATÁN|MERIDA|MÉRIDA/, 'Yucatán'],
+  [/CAMPECHE/, 'Campeche'], [/TABASCO|VILLAHERMOSA/, 'Tabasco'], [/NAYARIT|TEPIC/, 'Nayarit'], [/ZACATECAS/, 'Zacatecas'], [/CHIAPAS/, 'Chiapas'],
+  [/BAJA CALIFORNIA SUR/, 'Baja California Sur'], [/BAJA CALIFORNIA|TIJUANA|MEXICALI/, 'Baja California'], [/COLIMA/, 'Colima'],
+];
+
+// Únicas opciones válidas de la columna "Modus operandis" del concentrado
+const GP_MODUS = ['Robo', 'Abuso de confianza', 'Rec. Credito', 'Intento de recuperación', 'Cobro mes distinto'];
+
+let gpFactura = null;   // datos de la factura cargada
+let gpConc = [];        // filas del concentrado
+let gpGastos = [];      // gastos registrados (para cruzar viáticos)
+let gpGuardando = false;
+let gpConcOK = false;
+let gpErrorConc = '';   // sin concentrado no se registra (evita duplicar visitas)
+
+async function gpInit() {
+  gpRenderConceptos(); gpRenderResumen();
+  const st = document.getElementById('gp-conc-estado');
+  if(st) st.textContent = 'Leyendo concentrado…';
+  gpConcOK = false;
+  try {
+    const [c, g] = await Promise.all([
+      fetch(G_API + 'pagos-concentrado').then(async r => {
+        const txt = await r.text();
+        if(!r.ok) throw new Error(`n8n respondió ${r.status}${txt ? ': ' + txt.slice(0, 150) : ''}`);
+        try { return JSON.parse(txt); } catch(e) { throw new Error('n8n no devolvió datos del concentrado'); }
+      }),
+      fetch(G_API + 'gastos-costos?mes=').then(r => r.json()).catch(() => ({ rows: [] }))
+    ]);
+    gpConc = Array.isArray(c) ? c : (c.rows || []);
+    if(!Array.isArray(c) && !Array.isArray(c?.rows)) throw new Error('n8n no devolvió datos del concentrado');
+    gpGastos = Array.isArray(g) ? g : (g.rows || []);
+    gpConcOK = true;   // un concentrado vacío es válido: todas las visitas se crean como nuevas
+    if(st) st.innerHTML = gpConc.length ? `${gpConc.length} visitas en el concentrado` : 'Concentrado vacío: cada concepto se registra como visita nueva';
+  } catch(e) {
+    gpConc = [];
+    if(st) st.innerHTML = `<span style="color:var(--danger);">No se pudo leer el concentrado</span> <button class="btn btn-ghost btn-sm" onclick="gpInit()">↻ Reintentar</button>`;
+    gpErrorConc = e.message;
+  }
+  if(gpFactura) { gpAsignarDestinos(); gpRenderInfo(); gpRenderConceptos(); gpRenderResumen(); }
+}
+
+// ---------- Utilidades ----------
+const gpNorm = v => String(v || '').toUpperCase().replace(/-\s*MIGRADO/g, '').replace(/[^A-Z0-9]/g, '');
+const gpNum = v => { const n = parseFloat(String(v ?? '').replace(/[^0-9.\-]/g, '')); return isNaN(n) ? 0 : n; };
+const gpR2 = n => Math.round(n * 100) / 100;
+function gpFechaISO(txt) {               // "17/11/2026" o "1/1/2026" -> 2026-11-17
+  const m = String(txt || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}` : '';
+}
+const gpFechaDMY = iso => { if(!iso) return ''; const [y, m, d] = iso.split('-'); return `${+d}/${+m}/${y}`; };
+
+// Lee de la descripción: TK, fecha del evento, tipo de cobro y localidad
+function gpLeerDescripcion(desc) {
+  const t = String(desc || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ')
+    .replace(/\b0CT\b/g, 'OCT').replace(/\bN0V\b/g, 'NOV').replace(/\bAG0\b/g, 'AGO');   // "27/0CT/2026" con cero
+  // Unidad: "TK 58284" o, si no viene el TK, lo que esté después de "UNIDAD"
+  const tk = (t.match(/\b(?:TIKETS?|TICKETS?|TIQUETS?|TKTS?|TKS?)\s*[-#:.]?\s*([A-Z]{0,4}\d{3,})/) || [])[1]
+          || (t.match(/\bUNIDAD\s*[-#:.]?\s*(?:TK\s*)?([A-Z]{0,4}\d{3,})/) || [])[1] || '';
+  // Gasto compartido: un mismo concepto para varias unidades
+  // ("TK 64475, 65591 Y 70034", "TK 64475 / TK 65591", "TIKETS 67167 67803 72338": separados por espacio, 5+ dígitos)
+  const SEP = String.raw`\s*(?:,|\/|&|\bY\b|\bE\b|-)\s*(?:(?:TKS?|TICKETS?|TIKETS?)\s*[-#:.]?\s*)?[A-Z]{0,4}\d{4,}|\s+[A-Z]{0,4}\d{5,}`;
+  const reLista = new RegExp(String.raw`\b(?:TIKETS?|TICKETS?|TIQUETS?|TKTS?|TKS?)\s*[-#:.]?\s*([A-Z]{0,4}\d{4,}(?:${SEP})*)`, 'g');
+  const tks = [];
+  for(const m of t.matchAll(reLista))
+    m[1].split(/\s*(?:,|\/|&|\bY\b|\bE\b|-)\s*|\s+/).map(x => x.replace(/^(?:TKS?|TICKETS?|TIKETS?)\s*[-#:.]?\s*/, '').trim())
+      .filter(x => /^[A-Z]{0,4}\d{4,}$/.test(x) && !tks.includes(x)).forEach(x => tks.push(x));
+  if(tk && !tks.includes(tk)) tks.unshift(tk);
+  // Fecha del evento: 03/11/2026, 03-11-26, 3 NOV 2026, 3 DE NOVIEMBRE DE 2026
+  let fecha = '';
+  const f = t.match(/\b(\d{1,2})\s*(?:[-\/ ]|\sDE\s)\s*(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC|JAN|APR|AUG|DEC|\d{1,2})[A-Z]*\s*(?:[-\/ ]|\sDE\s|\sDEL\s)\s*(\d{4}|\d{2})\b/);
+  if(f) {
+    const mes = /^\d+$/.test(f[2]) ? +f[2] : GP_MES_TXT[f[2]];
+    const anio = f[3].length === 2 ? '20' + f[3] : f[3];
+    if(mes && mes <= 12 && +f[1] <= 31) fecha = `${anio}-${String(mes).padStart(2,'0')}-${f[1].padStart(2,'0')}`;
+  }
+  // Tipo de cobro, según lo que el proveedor pone en la descripción:
+  //   "APOYO ESTRATEGICO" → Dádivas · "TRASLADO VIATICOS DE RECUPERACION" → Viáticos
+  //   solo "TRASLADO" → Traslado · "INTENTO DE RECUPERACION" → Intento · "RECUPERADO/RECUPERACION" → Recuperación
+  let tipo = '';   // sin clasificar: se elige en pantalla
+  if(/APOYO ESTRATEGICO|DADIVA/.test(t)) tipo = 'DADIVAS';
+  else if(/VIATIC/.test(t)) tipo = 'VIATICOS';
+  else if(/INTENTO|FALLID|NO RECUPERAD|NO LOCALIZAD|SIN EXITO|EN FALSO/.test(t)) tipo = 'INTENTO';
+  else if(/\bTRASLADO\b/.test(t)) tipo = 'TRASLADO';
+  else if(/RECUPERAD|RECUPERACION/.test(t)) tipo = 'RECUPERACION';
+  const localidad = ((t.match(/LOCALIDAD\s*[-:]?\s*(.+?)(?=\s+UNIDAD|\s+PLACAS|\s+NIP|$)/) || [])[1] || '').trim();
+  return { tk, tks, fecha, tipo, localidad };
+}
+
+function gpEstadoDe(localidad) {
+  const t = String(localidad || '').toUpperCase();
+  for(const [re, e] of GP_ESTADOS) if(re.test(t)) return e;
+  return '';
+}
+
+// ---------- Carga de la factura ----------
+async function gpCargarArchivo(f) {
+  if(!f) return;
+  const nombre = f.name || '';
+  const esXML = /\.xml$/i.test(nombre) || (f.type || '').includes('xml');
+  const esPDF = /\.pdf$/i.test(nombre) || f.type === 'application/pdf';
+  if(!esXML && !esPDF) { notify('Sube el XML o el PDF de la factura', 'warning'); return; }
+  document.getElementById('gp-info').innerHTML = '<div style="font-size:12px;color:var(--muted);">Leyendo factura…</div>';
+  try {
+    gpFactura = esXML ? gpLeerXML(await f.text()) : await gpLeerPDF(f);
+    gpFactura.archivo = nombre;
+    gpFactura.errores = gpValidarTotales(gpFactura);
+    gpFactura.conceptos.forEach(c => Object.assign(c, gpLeerDescripcion(c.descripcion), { aceptaDif: false }));
+    gpDividirCompartidos();
+    gpAsignarDestinos();
+  } catch(e) {
+    gpFactura = null;
+    document.getElementById('gp-info').innerHTML = `<div style="font-size:12px;color:var(--danger);">${gEsc(e.message)}</div>`;
+  }
+  gpRenderInfo(); gpRenderConceptos(); gpRenderResumen();
+}
+
+function gpLeerXML(txt) {
+  const doc = new DOMParser().parseFromString(txt, 'application/xml');
+  const tag = (n, el = doc) => Array.from(el.getElementsByTagNameNS('*', n));
+  const comp = tag('Comprobante')[0];
+  if(!comp) throw new Error('El XML no es un CFDI');
+  const emisor = tag('Emisor')[0], receptor = tag('Receptor')[0], timbre = tag('TimbreFiscalDigital')[0];
+  const conceptos = tag('Concepto').map(c => {
+    const importe = gpNum(c.getAttribute('Importe')) - gpNum(c.getAttribute('Descuento'));
+    const iva = tag('Traslado', c).filter(t => t.getAttribute('Impuesto') === '002').reduce((s, t) => s + gpNum(t.getAttribute('Importe')), 0);
+    const isr = tag('Retencion', c).find(r => r.getAttribute('Impuesto') === '001');
+    return { descripcion: c.getAttribute('Descripcion') || '', importe, iva, monto: gpR2(importe + iva - (isr ? gpNum(isr.getAttribute('Importe')) : 0)),
+             isrTasa: isr ? gpNum(isr.getAttribute('TasaOCuota')) : null, isr: isr ? gpNum(isr.getAttribute('Importe')) : 0 };
+  });
+  return {
+    origen: 'XML', emisor: emisor?.getAttribute('Nombre') || '', rfc: emisor?.getAttribute('Rfc') || '',
+    rfcReceptor: receptor?.getAttribute('Rfc') || '', uuid: (timbre?.getAttribute('UUID') || '').toUpperCase(),
+    fecha: String(comp.getAttribute('Fecha') || '').slice(0, 10), subtotal: gpNum(comp.getAttribute('SubTotal')),
+    total: gpNum(comp.getAttribute('Total')), conceptos
+  };
+}
+
+// El PDF de un CFDI trae texto: se extrae en el navegador y la IA solo lo ordena (más exacto que leer la imagen)
+async function gpCargarPDFJS() {
+  if(window.pdfjsLib) return;
+  await new Promise((ok, err) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    sc.onload = ok; sc.onerror = () => err(new Error('No se pudo cargar el lector de PDF'));
+    document.head.appendChild(sc);
+  });
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+
+async function gpTextoPDF(bytes) {
+  await gpCargarPDFJS();
+  const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+  let texto = '';
+  for(let p = 1; p <= pdf.numPages; p++) {
+    const c = await (await pdf.getPage(p)).getTextContent();
+    texto += c.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join('') + '\n';
+  }
+  return texto.trim();
+}
+
+// Lectura directa del texto del PDF (sin IA), para cuando la IA no responde o no encuentra conceptos.
+// Sirve para la representación impresa de un CFDI: cada concepto empieza con su cantidad ("1.00 SERVICIO …").
+// Lo leído siempre se valida después contra el subtotal, IVA y total de la propia factura.
+function gpParsearTextoCFDI(texto) {
+  const T = String(texto || '').replace(/[‐-―−]/g, '-').replace(/[ \t ]+/g, ' ');
+  const lineas = T.split(/\n/).map(l => l.trim()).filter(Boolean);
+  const dinero = s => parseFloat(String(s).replace(/,/g, '')) || 0;
+  // Montos con 2 a 6 decimales ("4,500.00", "7,000.000000"); no cuenta porcentajes ("16.00%")
+  const reMonto = /(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2,6})(?![\d%])(?!\s*%)/g;
+  const montos = s => [...String(s).matchAll(reMonto)].map(m => dinero(m[1] + '.' + m[2]));
+  const esp = w => w.split('').join('\\s*');   // "S U B T O T A L" viene con letras separadas
+  const reSub = new RegExp(esp('SUBTOTAL') + '\\s*:?\\s*\\$?\\s*([\\d,]+\\.\\d{2})', 'i');
+  const reTot = new RegExp('(?<!B\\s*)' + esp('TOTAL') + '\\s*:?\\s*\\$?\\s*([\\d,]+\\.\\d{2})', 'i');
+
+  const uuid = ((T.match(/[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}/i) || [])[0] || '').toUpperCase();
+  const rfcs = [...T.matchAll(/R\.?\s*F\.?\s*C\.?(?:\s*(?:del\s+)?(?:emisor|receptor))?\s*:?\s*([A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3})/gi)].map(m => m[1].toUpperCase());
+  let fecha = '';
+  const f1 = T.match(/expedici[oó]n\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})/i), f2 = T.match(/(\d{4})-(\d{2})-(\d{2})[T ]\d{2}:\d{2}/);
+  if(f1) fecha = `${f1[3]}-${f1[2]}-${f1[1]}`; else if(f2) fecha = `${f2[1]}-${f2[2]}-${f2[3]}`;
+  const emisor = ((T.match(/Nombre\s+(?:del\s+)?emisor\s*:?\s*([^\n]+?)(?:\s{2,}|\n|$)/i) || [])[1] || lineas[0] || '').trim();
+
+  // Totales: se buscan a partir del SUBTOTAL
+  const iSub = T.search(reSub);
+  const zona = iSub >= 0 ? T.slice(iSub) : '';
+  const subtotal = dinero((zona.match(reSub) || [])[1]);
+  const total = dinero((zona.slice(10).match(reTot) || [])[1]);
+  const iva = dinero((zona.match(/I\.?\s*V\.?\s*A\.?[^$\n]{0,30}?\$\s*([\d,]+\.\d{2})/i) || zona.match(/I\.?\s*V\.?\s*A\.?[^\d\n]{0,20}([\d,]+\.\d{2})/i) || [])[1]);
+  const retenciones = [...zona.matchAll(/(?:RETENCI[OÓ]N(?:ES)?|RETENIDOS?)[^$\n]{0,40}\$\s*([\d,]+\.\d{2})/gi)].reduce((s, m) => s + dinero(m[1]), 0);
+
+  // Impuesto de un concepto: si trae tasa ("IVA Traslado 7,000.00 Tasa 16.00% 1,120.00") es el monto después del %;
+  // si no ("IVA - $ 720.00"), el primer monto después del nombre del impuesto
+  const impuesto = (txt, nombre) => {
+    const m = txt.match(new RegExp('\\b' + nombre + '\\b([\\s\\S]{0,160})', 'i'));
+    if(!m) return { monto: 0, tasa: null };
+    const seg = m[1].split(/\b(?:IVA|ISR|IEPS)\b/i)[0];
+    const pct = seg.match(/(\d+(?:\.\d+)?)\s*%([\s\S]*)/);
+    if(pct) { const ms = montos(pct[2]); return { monto: ms[0] || 0, tasa: parseFloat(pct[1]) / 100 }; }
+    return { monto: montos(seg)[0] || 0, tasa: null };
+  };
+
+  // Conceptos: bloques que empiezan con la cantidad ("1.00 SERVICIO …") o con la clave SAT ("92121502 1 E48 …")
+  const inicio = /^(?:\d{8}\s+\d+(?:\.\d+)?\s+[A-Z0-9]{2,3}\b|\d{1,4}(?:\.\d+)?\s+[A-ZÁÉÍÓÚÑ])/i;
+  const fin = /PAGAR[EÉ]|S\s*U\s*B\s*T\s*O\s*T\s*A\s*L|CANTIDAD\s+CON\s+LETRA|IMPORTE\s+CON\s+LETRA|^MONEDA\b/i;
+  const bloques = [];
+  let actual = null;
+  for(const l of lineas) {
+    if(fin.test(l) && (bloques.length || actual)) { if(actual) bloques.push(actual); actual = null; break; }
+    if(inicio.test(l) && !/^\d{1,4}(?:\.\d+)?\s+(DE|DEL|AL|A)\b/i.test(l)) { if(actual) bloques.push(actual); actual = [l]; }
+    else if(actual) actual.push(l);
+  }
+  if(actual) bloques.push(actual);
+  const conceptos = bloques.map(b => {
+    const txt = b.join('\n');
+    const sinCant = b.join(' ').replace(/^\d{8}\s+/, '').replace(/^\d{1,4}(?:\.\d+)?\s+/, '');
+    // Importe = el mayor monto antes de los impuestos (cantidad × valor unitario)
+    const antesImp = txt.split(/\b(?:IVA|ISR)\b/i)[0];
+    const ms = montos(antesImp.replace(/^\d{8}\s+/, '').replace(/^\d{1,4}(?:\.\d+)?\s+/, ''));
+    const iv = impuesto(txt, 'IVA'), ir = impuesto(txt, 'ISR');
+    const desc = (b.join(' ').match(/Descripci[oó]n\s*:?\s*([\s\S]*?)(?=\s+Impuesto\b|\s+IVA\b|$)/i) || [])[1] || sinCant;
+    return { descripcion: desc.replace(/\s+/g, ' ').trim(), importe: ms.length ? Math.max(...ms) : 0,
+      iva: iv.monto, isrTasa: ir.tasa, isr: ir.monto };
+  }).filter(c => c.importe > 0);
+  const rfcDe = q => ((T.match(new RegExp('RFC\\s*(?:del\\s+)?' + q + '\\s*:?\\s*([A-ZÑ&]{3,4}\\d{6}[A-Z0-9]{3})', 'i')) || [])[1] || '').toUpperCase();
+  const rfcEmisor = rfcDe('emisor') || rfcs[0] || '', rfcReceptor = rfcDe('receptor') || rfcs.find(r => r !== rfcEmisor) || '';
+  return { emisor, rfcEmisor, rfcReceptor, uuid, fecha, subtotal, iva, retenciones, total, conceptos };
+}
+
+async function gpLeerPDF(f) {
+  const buf = await f.arrayBuffer();
+  const b64 = gBufToB64(buf);
+  let texto = '';
+  try { texto = await gpTextoPDF(new Uint8Array(buf).slice()); } catch(e) {}
+  // 1) IA (n8n → OpenRouter)
+  let ia = null, motivoIA = '';
+  try {
+    const res = await fetch(G_API + 'pagos-extraer', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nombre: f.name, mime: 'application/pdf', texto, b64 }) });   // n8n también saca el texto del PDF
+    if(!res.ok) motivoIA = 'HTTP ' + res.status;
+    else { ia = await res.json().catch(() => null); if(ia?.error) motivoIA = ia.error; }
+  } catch(e) { motivoIA = e.message; }
+  const armar = (d, lectura) => {
+    const conceptos = (d.conceptos || []).map(c => ({ descripcion: c.descripcion || '', importe: gpNum(c.importe), iva: gpNum(c.iva),
+      isrTasa: c.isrTasa != null && c.isrTasa !== '' ? gpNum(c.isrTasa) : null, isr: gpNum(c.isr) }));
+    // Si el PDF solo trae el IVA total, se reparte proporcional al importe de cada concepto
+    const ivaTotal = gpNum(d.iva), subtotal = gpNum(d.subtotal);
+    if(ivaTotal > 0 && conceptos.every(c => !c.iva) && subtotal > 0)
+      conceptos.forEach(c => c.iva = gpR2(c.importe / subtotal * ivaTotal));
+    // Igual con la retención de ISR: si solo viene el total, se reparte proporcional al importe
+    const retTotal = gpNum(d.retenciones);
+    if(retTotal > 0 && conceptos.every(c => !c.isr) && subtotal > 0)
+      conceptos.forEach(c => c.isr = gpR2(c.importe / subtotal * retTotal));
+    // Monto a pagar de cada concepto = importe + IVA − retención de ISR
+    conceptos.forEach(c => c.monto = gpR2(c.importe + c.iva - (c.isr || 0)));
+    return {
+      origen: 'PDF', lectura, emisor: d.emisor || '', rfc: d.rfcEmisor || '', rfcReceptor: d.rfcReceptor || '',
+      uuid: String(d.uuid || '').toUpperCase().replace(/[‐-―−]/g, '-'), fecha: gNormFecha(d.fecha), subtotal, ivaTotal,
+      retTotal: gpNum(d.retenciones), total: gpNum(d.total), pdfB64: b64, conceptos
+    };
+  };
+  let fac = Array.isArray(ia?.conceptos) && ia.conceptos.length ? armar(ia, 'IA') : null;
+  // 2) Lectura directa del texto: si la IA falló, o si lo de la IA no cuadra con los totales y lo directo sí
+  // Se prueba con el texto del navegador y, si no sirve, con el que sacó n8n
+  let local = null;
+  for(const t of [texto, ia?.texto]) {
+    if(!t) continue;
+    const r = gpParsearTextoCFDI(t);
+    if(!r.conceptos.length) continue;
+    const cuadra = !gpValidarTotales(armar(r, 'directa')).length;
+    if(!local || cuadra) local = r;
+    if(cuadra) break;
+  }
+  if(local?.conceptos.length) {
+    const facL = armar(local, 'directa');
+    if(!fac || (gpValidarTotales(fac).length && !gpValidarTotales(facL).length)) fac = facL;
+  }
+  if(!fac) throw new Error('No se encontraron conceptos en el PDF. Pide al proveedor el PDF del CFDI (no una foto).' + (motivoIA ? ` Detalle: ${motivoIA}` : '') + ` (texto leído del PDF: ${(texto || ia?.texto || '').length} caracteres)`);
+  return fac;
+}
+
+// Como la factura viene en PDF, se comprueba que lo leído cuadre con los totales de la propia factura
+function gpValidarTotales(f) {
+  const errores = [], dif = (a, b) => Math.abs(a - b) > 0.5;
+  const sImp = gpR2(f.conceptos.reduce((s, c) => s + c.importe, 0));
+  const sIva = gpR2(f.conceptos.reduce((s, c) => s + c.iva, 0));
+  const sIsr = gpR2(f.conceptos.reduce((s, c) => s + (c.isr || 0), 0));
+  if(f.subtotal && dif(sImp, f.subtotal)) errores.push(`La suma de los conceptos (${gMXN(sImp)}) no coincide con el subtotal de la factura (${gMXN(f.subtotal)}). Puede faltar un concepto.`);
+  if(f.ivaTotal && dif(sIva, f.ivaTotal)) errores.push(`El IVA de los conceptos (${gMXN(sIva)}) no coincide con el IVA de la factura (${gMXN(f.ivaTotal)}).`);
+  if(f.total && f.subtotal) {
+    const calc = gpR2(f.subtotal + (f.ivaTotal || sIva) - (f.retTotal || sIsr));
+    if(dif(calc, f.total)) errores.push(`Subtotal + IVA − retenciones (${gMXN(calc)}) no da el total de la factura (${gMXN(f.total)}).`);
+  }
+  if(!/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/.test(f.uuid || '')) errores.push('No se leyó bien el folio fiscal.');
+  if(f.conceptos.some(c => !(c.monto > 0))) errores.push('Hay conceptos sin monto.');
+  return errores;
+}
+
+// ---------- Gastos compartidos ----------
+// Reparte un monto en centavos según pesos; lo que sobra de redondeo va a las primeras unidades
+function gpRepartir(total, pesos) {
+  const cents = Math.round((total || 0) * 100), suma = pesos.reduce((s, p) => s + p, 0) || 1;
+  const partes = pesos.map(p => Math.floor(cents * p / suma));
+  let resto = cents - partes.reduce((s, x) => s + x, 0);
+  for(let k = 0; resto > 0; k = (k + 1) % partes.length, resto--) partes[k]++;
+  return partes.map(x => x / 100);
+}
+
+// Un concepto que trae varias unidades (salida compartida) se divide en un concepto por unidad.
+// Si son viáticos y los gastos registrados de esas unidades suman lo facturado sin IVA, se divide igual que se
+// repartieron los gastos (incluye extras por unidad); si no, en partes iguales, como el reparto de gastos compartidos.
+function gpDividirCompartidos() {
+  const out = [];
+  gpFactura.conceptos.forEach((c, n) => {
+    if(!(c.tks && c.tks.length > 1)) { out.push(c); return; }
+    const gastos = c.tks.map(tk => gpGastosDe({ tk }));
+    const sumaG = gpR2(gastos.reduce((s, x) => s + x, 0));
+    const comoGastos = c.tipo === 'VIATICOS' && gastos.every(x => x > 0) && Math.abs(sumaG - c.importe) < 1;
+    const pesos = comoGastos ? gastos : c.tks.map(() => 1);
+    const imp = gpRepartir(c.importe, pesos), iva = gpRepartir(c.iva, pesos), isr = gpRepartir(c.isr || 0, pesos);
+    const grupo = { id: n, tks: c.tks, total: c.monto, modo: comoGastos ? 'según los gastos registrados' : 'en partes iguales' };
+    const montos = gpRepartir(c.monto, pesos);   // a pagar (IVA − ISR), repartido sin perder centavos
+    c.tks.forEach((tk, k) => out.push({ ...c, tk, importe: imp[k], iva: iva[k], isr: isr[k], monto: montos[k], grupo }));
+  });
+  gpFactura.conceptos = out;
+}
+
+// ---------- Ubicar cada concepto en el concentrado ----------
+function gpAsignarDestinos() {
+  if(!gpFactura) return;
+  const pendientes = [];   // filas nuevas que se van armando en esta factura
+  const col = { RECUPERACION: 'rec', INTENTO: 'rec', VIATICOS: 'via', TRASLADO: 'tras', DADIVAS: 'dad' };
+  gpFactura.conceptos.forEach(c => {
+    c.destino = null; c.conflicto = '';
+    if(!c.tk) { c.conflicto = 'No se encontró el TK en la descripción'; return; }
+    if(!col[c.tipo]) { c.conflicto = 'Elige el tipo de cobro de este concepto'; return; }
+    const filasTK = gpConc.filter(r => gpNorm(r.ver) === gpNorm(c.tk)).sort((a, b) => b.row - a.row);
+    const k = col[c.tipo];
+    let fila = c.fecha ? filasTK.find(r => gpFechaISO(r.fecha) === c.fecha) : null;
+    // Viáticos u otros sin fecha: la visita más reciente de esa unidad que aún no los tiene
+    if(!fila && !c.fecha && ['VIATICOS', 'TRASLADO', 'DADIVAS'].includes(c.tipo)) {
+      const nueva = pendientes.find(p => gpNorm(p.tk) === gpNorm(c.tk));
+      if(nueva) { c.destino = nueva; return; }
+      fila = filasTK.find(r => !gpNum(r[k]));
+    }
+    if(fila) {
+      if(gpNum(fila[k]) > 0) c.conflicto = `La visita ya tiene este pago registrado (${fila['req_' + k] || 'sin requi'})`;
+      c.destino = { row: fila.row, nueva: false, tk: c.tk, fecha: gpFechaISO(fila.fecha) };
+      return;
+    }
+    // Visita nueva: se toman cliente, modus y estado de la última visita de la unidad
+    const ref = filasTK[0] || {};
+    let nueva = pendientes.find(p => gpNorm(p.tk) === gpNorm(c.tk) && p.fecha === c.fecha);
+    if(!nueva) {
+      nueva = { row: null, nueva: true, tk: c.tk, fecha: c.fecha,
+        cliente: ref.cliente || gpFactura.clienteTodos || '', estado: ref.estado || gpEstadoDe(c.localidad),
+        modus: gpFactura.modusTodos || '',   // lo elige el usuario (una de GP_MODUS)
+        resultado: c.tipo === 'INTENTO' ? 'Intento de recuperación' : c.tipo === 'RECUPERACION' ? 'Recuperado' : '' };
+      const ed = (gpFactura.ediciones || {})[`${c.tk}|${c.fecha}`];
+      if(ed) Object.assign(nueva, ed);   // lo que ya capturaste para esta visita
+      pendientes.push(nueva);
+    }
+    if(!c.fecha) c.conflicto = 'No se encontró la fecha del evento en la descripción';
+    c.destino = nueva;
+  });
+}
+
+// Gastos de la unidad que aún no se han pagado (hasta la fecha de la factura).
+// El proveedor factura los viáticos como la suma de los tickets + IVA, así que se compara contra el importe sin IVA.
+function gpGastosDe(c) {
+  const hasta = gpFactura?.fecha || '9999-12-31';
+  return gpR2(gpGastos.filter(g => gpNorm(g.unidad) === gpNorm(c.tk) && !g.requiPago && (!g.fecha || g.fecha <= hasta))
+    .reduce((s, g) => s + gpNum(g.monto), 0));
+}
+
+// ---------- Pantalla ----------
+function gpRenderInfo() {
+  const box = document.getElementById('gp-info'), av = document.getElementById('gp-avisos');
+  if(!gpFactura) { av.innerHTML = ''; return; }
+  const f = gpFactura;
+  box.innerHTML = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;font-size:12px;">
+      <div><span style="color:var(--muted);">Proveedor:</span> <b>${gEsc(f.emisor)}</b></div>
+      <div><span style="color:var(--muted);">RFC:</span> ${gEsc(f.rfc)}</div>
+      <div><span style="color:var(--muted);">Folio fiscal:</span> ${gEsc(f.uuid || '—')}</div>
+      <div><span style="color:var(--muted);">Fecha:</span> ${gEsc(gpFechaDMY(f.fecha) || '—')}</div>
+      <div><span style="color:var(--muted);">Conceptos:</span> ${f.conceptos.length}</div>
+      <div><span style="color:var(--muted);">Total factura:</span> <b>${gMXN(f.total)}</b></div>
+    </div>`;
+  // Avisos: retención de ISR distinta entre conceptos y RFC receptor
+  const avisos = [];
+  const tasas = f.conceptos.map(c => c.isrTasa).filter(t => t != null);
+  if(tasas.length) {
+    const comun = Object.entries(tasas.reduce((m, t) => (m[t] = (m[t] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1])[0][0];
+    f.conceptos.forEach(c => { if(c.isrTasa != null && String(c.isrTasa) !== comun)
+      avisos.push(`El concepto del TK ${gEsc(c.tk || '?')} retiene ISR al ${gpR2(c.isrTasa * 100)}% (los demás ${gpR2(comun * 100)}%). Revisa la factura con el proveedor.`); });
+  }
+  if(G_RFC_RECEPTOR && f.rfcReceptor && f.rfcReceptor.toUpperCase() !== G_RFC_RECEPTOR.toUpperCase())
+    avisos.push(`La factura está emitida a otro RFC (${gEsc(f.rfcReceptor)}).`);
+  (f.errores || []).forEach(e => avisos.unshift(`<b>La lectura del PDF no cuadra:</b> ${gEsc(e)} No se puede registrar; vuelve a subir el PDF o revisa la factura.`));
+  if(!gpConcOK) avisos.unshift(`<b>No se pudo leer el concentrado</b>, por eso todas las unidades aparecen como "Nueva visita". No se puede registrar hasta que cargue, para no duplicar visitas.${gpErrorConc ? '<br><span style="font-size:11px;">Detalle: ' + gEsc(gpErrorConc) + '</span>' : ''}`);
+  av.innerHTML = avisos.map(a => `<div style="font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;margin-top:6px;">⚠ ${a}</div>`).join('');
+}
+
+function gpRenderConceptos() {
+  const tb = document.getElementById('gp-tbody');
+  if(!tb) return;
+  if(!gpFactura) { tb.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:22px;color:var(--muted);">Sube una factura</td></tr>'; return; }
+  const tipos = { '': 'Elegir…', RECUPERACION: 'Recuperación', INTENTO: 'Intento', VIATICOS: 'Viáticos', TRASLADO: 'Traslado', DADIVAS: 'Dádivas' };
+  gpRenderMasivo();
+  const primera = new Map();   // visita nueva → renglón donde se capturan sus datos
+  tb.innerHTML = gpFactura.conceptos.map((c, i) => {
+    const d = c.destino;
+    let destino = '—';
+    const repetida = d?.nueva && primera.has(d);
+    if(d?.nueva && !repetida) primera.set(d, c);
+    if(d && !d.nueva) destino = `<span class="badge badge-green">Visita existente</span><div style="font-size:10px;color:var(--muted);margin-top:2px;">Fila ${d.row} · ${gEsc(gpFechaDMY(d.fecha))}</div>`;
+    if(d && d.nueva && !repetida) destino = `<span class="badge badge-blue">Nueva visita</span>
+      <input placeholder="Cliente" value="${gEsc(d.cliente)}" data-k="cliente" data-i="${i}" onchange="gpSetNueva(this)" list="gp-clientes" style="margin-top:4px;width:150px;${d.cliente ? '' : 'border-color:var(--danger);'}">
+      <input placeholder="Estado" value="${gEsc(d.estado)}" data-k="estado" data-i="${i}" onchange="gpSetNueva(this)" style="margin-top:4px;width:150px;${d.estado ? '' : 'border-color:var(--warning);'}">
+      <select data-k="modus" data-i="${i}" onchange="gpSetNueva(this)" style="margin-top:4px;width:150px;${d.modus ? '' : 'border-color:var(--danger);'}">
+        <option value="">Modus operandis…</option>${GP_MODUS.map(m => `<option ${m === d.modus ? 'selected' : ''}>${m}</option>`).join('')}</select>`;
+    if(repetida) destino = `<span class="badge badge-blue">Misma visita</span>
+      <div style="font-size:10px;color:var(--muted);margin-top:3px;line-height:1.4;">Datos del concepto de arriba<br>${gEsc(d.cliente || 'sin cliente')} · ${gEsc(d.estado || 'sin estado')}<br>${gEsc(d.modus || 'sin modus')}</div>`;
+    let gastos = '<span style="color:var(--muted);">—</span>';
+    if(c.tipo === 'VIATICOS' && c.tk) {
+      const reg = gpGastosDe(c), dif = gpR2(c.importe - reg), cuadra = Math.abs(dif) < 1;
+      gastos = cuadra
+        ? `<span class="badge badge-green">Cuadra ${gMXN(reg)}</span><div style="font-size:10px;color:var(--muted);margin-top:2px;">Tickets sin IVA = lo facturado sin IVA</div>`
+        : `<span class="badge ${reg ? 'badge-amber' : 'badge-red'}">${reg ? 'Tickets ' + gMXN(reg) : 'Sin gastos registrados'}</span><div style="font-size:10px;color:var(--warning);margin-top:2px;">Facturado sin IVA ${gMXN(c.importe)} · diferencia ${gMXN(dif)}</div>
+           <label style="display:flex;gap:4px;align-items:center;font-size:10px;margin-top:3px;"><input type="checkbox" ${c.aceptaDif ? 'checked' : ''} onchange="gpFactura.conceptos[${i}].aceptaDif=this.checked;gpRenderResumen()" style="width:12px;height:12px;padding:0;">Registrar con diferencia</label>`;
+    }
+    return `<tr style="${c.conflicto ? 'background:#fef2f2;' : ''}">
+      <td style="font-weight:700;color:var(--text);">${gEsc(c.tk || '—')}${c.grupo ? `<div title="Unidades: ${gEsc(c.grupo.tks.join(', '))}" style="font-size:10px;font-weight:400;color:var(--muted);margin-top:2px;line-height:1.3;white-space:nowrap;">Compartido entre ${c.grupo.tks.length}<br>de ${gMXN(c.grupo.total)}, ${c.grupo.modo === 'en partes iguales' ? 'partes iguales' : 'según gastos'}</div>` : ''}</td>
+      <td style="white-space:nowrap;">${gpCeldaFecha(c, i)}</td>
+      <td><select onchange="gpFactura.conceptos[${i}].tipo=this.value;gpAsignarDestinos();gpRenderConceptos();gpRenderResumen()" style="width:120px;">
+        ${Object.entries(tipos).map(([k, v]) => `<option value="${k}" ${k === c.tipo ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+      <td style="font-size:11px;">${gEsc(c.localidad || '—')}</td>
+      <td class="g-num" style="font-weight:700;color:var(--text);">${gMXN(c.monto)}${c.isr ? `<div style="font-size:10px;font-weight:400;color:var(--muted);white-space:nowrap;">${gMXN(c.importe)} + IVA ${gMXN(c.iva)}<br>− ISR ${gMXN(c.isr)}</div>` : ''}</td>
+      <td>${destino}${c.conflicto ? `<div style="font-size:10px;color:var(--danger);margin-top:3px;">${gEsc(c.conflicto)}</div>` : ''}</td>
+      <td>${gastos}</td>
+    </tr>`;
+  }).join('');
+}
+
+// Fecha del evento editable: si la descripción no la trae (facturas con el formato anterior),
+// se captura a mano o se elige una de las visitas que ya tiene esa unidad en el concentrado.
+function gpCeldaFecha(c, i) {
+  const visitas = c.tk ? gpConc.filter(r => gpNorm(r.ver) === gpNorm(c.tk)).sort((a, b) => b.row - a.row).slice(0, 4) : [];
+  const chips = visitas.filter(r => gpFechaISO(r.fecha) !== c.fecha).map(r =>
+    `<button class="btn btn-ghost btn-sm" style="font-size:10px;padding:2px 6px;margin-top:3px;display:block;" onclick="gpSetFecha(${i}, '${gpFechaISO(r.fecha)}')">${gEsc(gpFechaDMY(gpFechaISO(r.fecha)))} · ${gEsc(r.resultado || 'visita')}</button>`).join('');
+  const deVisita = !c.fecha && c.destino?.fecha ? c.destino.fecha : '';
+  if(deVisita) return `<input type="date" value="${deVisita}" onchange="gpSetFecha(${i}, this.value)" style="width:132px;">
+    <div style="font-size:10px;color:var(--muted);margin-top:3px;">Tomada de la visita</div>`;
+  return `<input type="date" value="${c.fecha || ''}" onchange="gpSetFecha(${i}, this.value)" style="width:132px;${c.fecha ? '' : 'border-color:var(--danger);'}">
+    ${chips ? `<div style="font-size:10px;color:var(--muted);margin-top:3px;">Visitas de esta unidad:</div>${chips}` : ''}`;
+}
+
+function gpSetFecha(i, v) {
+  const c = gpFactura?.conceptos[i];
+  if(!c) return;
+  c.fecha = v || '';
+  gpAsignarDestinos(); gpRenderConceptos(); gpRenderResumen();
+}
+
+function gpRenderMasivo() {
+  const box = document.getElementById('gp-masivo');
+  if(!box) return;
+  if(!gpFactura) { box.innerHTML = ''; return; }
+  const nuevas = new Set(gpFactura.conceptos.map(c => c.destino).filter(d => d?.nueva));
+  const viaDif = gpFactura.conceptos.filter(c => c.tipo === 'VIATICOS' && c.tk && Math.abs(c.importe - gpGastosDe(c)) >= 1);
+  const clientes = [...new Set(gpConc.map(r => String(r.cliente || '').toUpperCase()).filter(Boolean))].sort();
+  box.innerHTML = (nuevas.size || viaDif.length) ? `
+    <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:10px 12px;margin-bottom:10px;border:1px solid var(--border2);border-radius:var(--radius-sm);background:var(--card2);font-size:12px;">
+      ${nuevas.size ? `<label style="display:flex;gap:6px;align-items:center;">Cliente de las ${nuevas.size} visita(s) nueva(s)
+        <input value="${gEsc(gpFactura.clienteTodos || '')}" list="gp-clientes" placeholder="Ej. NMDP" onchange="gpClienteTodos(this.value)" style="width:140px;"></label>` : ''}
+      ${nuevas.size ? `<label style="display:flex;gap:6px;align-items:center;">Modus operandis
+        <select onchange="gpModusTodos(this.value)" style="width:170px;"><option value="">Elegir…</option>${GP_MODUS.map(m => `<option ${m === gpFactura.modusTodos ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` : ''}
+      ${viaDif.length ? `<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" ${viaDif.every(c => c.aceptaDif) ? 'checked' : ''} onchange="gpDiferenciaTodos(this.checked)" style="width:13px;height:13px;padding:0;">
+        Registrar los ${viaDif.length} viáticos aunque no cuadren con los gastos</label>` : ''}
+      <datalist id="gp-clientes">${clientes.map(c => `<option value="${gEsc(c)}">`).join('')}</datalist>
+    </div>` : '';
+}
+
+function gpSetNueva(el) {
+  const c = gpFactura.conceptos[+el.dataset.i], d = c?.destino;
+  if(!d?.nueva) return;
+  d[el.dataset.k] = el.value.trim();
+  const ed = gpFactura.ediciones = gpFactura.ediciones || {}, k = `${d.tk}|${d.fecha}`;
+  ed[k] = { ...(ed[k] || {}), [el.dataset.k]: d[el.dataset.k], [el.dataset.k + 'Manual']: true };
+  d[el.dataset.k + 'Manual'] = true;
+  gpRenderConceptos();
+}
+
+// Un solo cliente para todas las visitas nuevas de la factura (las que capturaste a mano no se tocan)
+function gpClienteTodos(v) {
+  gpFactura.clienteTodos = v.trim().toUpperCase();
+  new Set(gpFactura.conceptos.map(c => c.destino).filter(d => d?.nueva)).forEach(d => { if(!d.clienteManual) d.cliente = gpFactura.clienteTodos; });
+  gpRenderConceptos();
+}
+
+// Un solo modus para todas las visitas nuevas (las que cambiaste a mano no se tocan)
+function gpModusTodos(v) {
+  gpFactura.modusTodos = v;
+  new Set(gpFactura.conceptos.map(c => c.destino).filter(d => d?.nueva)).forEach(d => { if(!d.modusManual) d.modus = v; });
+  gpRenderConceptos();
+}
+
+function gpDiferenciaTodos(si) {
+  gpFactura.conceptos.forEach(c => { if(c.tipo === 'VIATICOS') c.aceptaDif = si; });
+  gpRenderConceptos(); gpRenderResumen();
+}
+
+function gpRequiTexto() {
+  const req = document.getElementById('gp-req')?.value.trim() || '';
+  const suf = (gpFactura?.uuid || '').replace(/-/g, '').slice(-5);
+  return req ? `${req}${suf ? ' - ' + suf : ''}` : '';
+}
+
+function gpRenderResumen() {
+  const box = document.getElementById('gp-resumen');
+  if(!box) return;
+  if(!gpFactura) { box.innerHTML = '<div style="font-size:12px;color:var(--muted);">Sube la factura del proveedor.</div>'; return; }
+  const por = { RECUPERACION: 0, INTENTO: 0, VIATICOS: 0, TRASLADO: 0, DADIVAS: 0, '': 0 };
+  gpFactura.conceptos.forEach(c => por[c.tipo || ''] += c.monto);
+  const totalPagar = gpR2(gpFactura.conceptos.reduce((s, c) => s + c.monto, 0));
+  const totalIsr = gpR2(gpFactura.conceptos.reduce((s, c) => s + (c.isr || 0), 0));
+  const totalCIVA = gpR2(totalPagar + totalIsr);
+  const mes = gpFactura.fecha ? GP_MESES[+gpFactura.fecha.slice(5, 7) - 1] : '';
+  const nuevas = new Set(gpFactura.conceptos.filter(c => c.destino?.nueva).map(c => c.destino)).size;
+  const existentes = new Set(gpFactura.conceptos.filter(c => c.destino && !c.destino.nueva).map(c => c.destino.row)).size;
+  box.innerHTML = `
+    <div style="font-size:12px;display:flex;flex-direction:column;gap:5px;">
+      <div style="display:flex;justify-content:space-between;"><span style="color:var(--muted);">No. Requi y Factura</span><b>${gEsc(gpRequiTexto() || '—')}</b></div>
+      <div style="display:flex;justify-content:space-between;"><span style="color:var(--muted);">Mes de requi</span><b>${gEsc(mes || '—')}</b></div>
+      <div style="height:1px;background:var(--border);margin:4px 0;"></div>
+      ${por.RECUPERACION ? `<div style="display:flex;justify-content:space-between;"><span>Recuperación</span><span>${gMXN(por.RECUPERACION)}</span></div>` : ''}
+      ${por.INTENTO ? `<div style="display:flex;justify-content:space-between;"><span>Intentos</span><span>${gMXN(por.INTENTO)}</span></div>` : ''}
+      ${por.VIATICOS ? `<div style="display:flex;justify-content:space-between;"><span>Viáticos</span><span>${gMXN(por.VIATICOS)}</span></div>` : ''}
+      ${por.TRASLADO ? `<div style="display:flex;justify-content:space-between;"><span>Traslados</span><span>${gMXN(por.TRASLADO)}</span></div>` : ''}
+      ${por.DADIVAS ? `<div style="display:flex;justify-content:space-between;"><span>Dádivas</span><span>${gMXN(por.DADIVAS)}</span></div>` : ''}
+      ${por[''] ? `<div style="display:flex;justify-content:space-between;color:var(--danger);"><span>Sin clasificar</span><span>${gMXN(por[''])}</span></div>` : ''}
+      ${totalIsr ? `<div style="display:flex;justify-content:space-between;color:var(--muted);"><span>Subtotal con IVA</span><span>${gMXN(totalCIVA)}</span></div>
+      <div style="display:flex;justify-content:space-between;color:var(--muted);"><span>Retención de ISR</span><span>−${gMXN(totalIsr)}</span></div>` : ''}
+      <div style="display:flex;justify-content:space-between;font-weight:700;color:var(--text);"><span>Total a pagar</span><span>${gMXN(totalPagar)}</span></div>
+      <div style="font-size:11px;color:${gpFactura.total && Math.abs(totalPagar - gpFactura.total) > 0.05 ? 'var(--danger)' : 'var(--muted)'};">Cada concepto se registra con IVA y ya descontada la retención de ISR. Total de la factura: ${gMXN(gpFactura.total)}.</div>
+      <div style="height:1px;background:var(--border);margin:4px 0;"></div>
+      <div style="font-size:11px;color:var(--muted);">${existentes} visita(s) existente(s) se completan · ${nuevas} visita(s) nueva(s) se crean</div>
+    </div>`;
+}
+
+// ---------- Registrar ----------
+async function gpRegistrar() {
+  if(gpGuardando) return;
+  if(!gpFactura) return notify('Sube la factura del proveedor', 'warning');
+  if(!gpConcOK) return notify('No se pudo leer el concentrado. Presiona Reintentar antes de registrar.', 'warning');
+  if((gpFactura.errores || []).length) return notify('La lectura de la factura no cuadra con sus totales. Revisa los avisos.', 'warning');
+  const req = document.getElementById('gp-req').value.trim();
+  if(!/^REQ\d+/.test(req)) return notify('Captura el número de requisición (ej. REQ0004476)', 'warning');
+  for(const c of gpFactura.conceptos) {
+    if(c.conflicto) return notify(`TK ${c.tk || '?'}: ${c.conflicto}`, 'warning');
+    if(c.destino?.nueva && !c.destino.cliente) return notify(`TK ${c.tk}: captura el cliente de la nueva visita`, 'warning');
+    if(c.destino?.nueva && !GP_MODUS.includes(c.destino.modus)) return notify(`TK ${c.tk}: elige el modus operandis de la nueva visita`, 'warning');
+    if(c.tipo === 'VIATICOS' && Math.abs(c.importe - gpGastosDe(c)) >= 1 && !c.aceptaDif)
+      return notify(`TK ${c.tk}: los viáticos facturados no cuadran con los gastos registrados`, 'warning');
+  }
+  const requi = gpRequiTexto();
+  const mes = GP_MESES[+gpFactura.fecha.slice(5, 7) - 1] || '';
+  const empresa = (GP_PROVEEDORES.find(([re]) => re.test(gpFactura.emisor)) || [null, gpFactura.emisor])[1];
+  // H-J Recuperación, K-M Viáticos, N-P Traslado, Q-S Dádivas, T Total proveedor
+  const cols = { RECUPERACION: ['H', 'I', 'J'], INTENTO: ['H', 'I', 'J'], VIATICOS: ['K', 'L', 'M'], TRASLADO: ['N', 'O', 'P'], DADIVAS: ['Q', 'R', 'S'] };
+
+  // Una escritura por visita; los conceptos de la misma visita y columna se suman
+  const porDestino = new Map();
+  gpFactura.conceptos.forEach(c => {
+    const d = c.destino;
+    if(!porDestino.has(d)) porDestino.set(d, { row: d.row, nueva: d.nueva, tk: d.tk, valores: {} });
+    const w = porDestino.get(d), [cm, cr, cmes] = cols[c.tipo];
+    w.valores[cm] = gpR2((w.valores[cm] || 0) + c.monto);
+    w.valores[cr] = requi; w.valores[cmes] = mes;
+    w.valores.G = 'Si';
+  });
+  const escrituras = [...porDestino.entries()].map(([d, w]) => {
+    if(w.nueva) Object.assign(w.valores, {
+      A: d.tk, B: empresa, C: d.modus, D: d.cliente, E: gpFechaDMY(d.fecha), F: d.resultado, AN: d.estado,
+      H: w.valores.H ?? 0, I: w.valores.I ?? '/', J: w.valores.J ?? '/',
+      K: w.valores.K ?? 0, L: w.valores.L ?? '/', M: w.valores.M ?? '/',
+      N: w.valores.N ?? 0, O: w.valores.O ?? '/', P: w.valores.P ?? '/',
+      Q: w.valores.Q ?? 0, R: w.valores.R ?? '/', S: w.valores.S ?? '/'
+    });
+    return w;
+  });
+
+  const btn = document.getElementById('gp-btn'), st = document.getElementById('gp-status');
+  gpGuardando = true; btn.disabled = true; btn.textContent = 'Registrando…';
+  st.style.color = 'var(--muted)'; st.textContent = 'Escribiendo en el concentrado…';
+  try {
+    const res = await fetch(G_API + 'pagos-registrar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        factura: { uuid: gpFactura.uuid, emisor: gpFactura.emisor, rfc: gpFactura.rfc, fecha: gpFactura.fecha,
+                   total: gpFactura.total, requi, archivo: gpFactura.archivo, conceptos: gpFactura.conceptos.length,
+                   tks: [...new Set(gpFactura.conceptos.map(c => c.tk))].join(', ') },
+        // Gastos que quedan ligados a este pago (viáticos de cada unidad)
+        marcarGastos: [...new Set(gpFactura.conceptos.filter(c => c.tipo === 'VIATICOS').map(c => c.tk))]
+          .map(tk => ({ tk, hasta: gpFactura.fecha })),
+        escrituras
+      }) });
+    const d = await res.json().catch(() => ({}));
+    if(!res.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + res.status));
+    st.style.color = 'var(--success)';
+    st.textContent = `Pago registrado: ${d.actualizadas ?? 0} visita(s) completada(s), ${d.nuevas ?? 0} nueva(s)`;
+    notify('Pago registrado en el concentrado ✓', 'success');
+    gpFactura = null; document.getElementById('gp-req').value = '';
+    document.getElementById('gp-info').innerHTML = '';
+    await gpInit(); gpRenderInfo();
+  } catch(e) {
+    st.style.color = 'var(--danger)'; st.textContent = e.message;
+    notify('No se registró el pago: ' + e.message, 'warning');
+  } finally {
+    gpGuardando = false; btn.disabled = false; btn.textContent = 'Registrar pago en el concentrado';
+  }
+}
+
+// ===================== COBROS A CLIENTE =====================
+// Todo cobro a un cliente se registra aquí y vive solo en la hoja COBROS (GASTOS_RECUPERACIONES), con la tarifa
+// de PRECIOS o a mano; no se jala de otros archivos. n8n lo cruza por unidad y evento
+// con las visitas del concentrado y llena las columnas de cobro a cliente (U–AL).
+const CB_CONCEPTOS = ['Recuperación', 'Viáticos', 'Recolección docs', 'Traslado', 'Pensión', 'Dádivas', 'Otro'];
+const CB_EVENTOS = ['Intento', 'Recuperada', 'No recuperada'];
+const CB_MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+let nmCambios = [], nmSel = new Set(), nmOcupado = false, nmSinVisitaCache = [];
+let cbDatos = null;   // última respuesta de n8n: tarifas, clientes, pendientes
+
+async function cbLlamar(ruta, body) {
+  const res = await fetch(G_API + ruta, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await res.json().catch(() => ({}));
+  if(!res.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + res.status));
+  return d;
+}
+
+async function nmRevisar() {
+  if(nmOcupado) return;
+  const btn = document.getElementById('nm-revisar'), est = document.getElementById('nm-estado');
+  nmOcupado = true; btn.disabled = true; btn.textContent = 'Revisando…';
+  try {
+    const d = cbDatos = await cbLlamar('cobros-cliente', {});
+    nmCambios = d.cambios || [];
+    nmSel = new Set(nmCambios.filter(c => c.tipo === 'nuevo').map(c => c.row));   // los nuevos van marcados; las diferencias las decides tú
+    document.getElementById('nm-body').style.display = '';
+    est.textContent = nmCambios.length ? 'Revisa y marca qué filas escribir' : 'El concentrado ya está al día con COBROS';
+    nmRender(d.sinVisita || []);
+    cbRenderPendientes();
+  } catch(e) {
+    est.innerHTML = `<span style="color:var(--danger);">No se pudieron leer los cobros: ${gEsc(e.message)}</span>`;
+  } finally { nmOcupado = false; btn.disabled = false; btn.textContent = 'Revisar cobros'; nmActualizarBoton(); }
+}
+
+function nmMonto(c, k) {
+  const a = c.antes[k], n = c.nuevo[k], mes = { V: 'W', X: 'Y', Z: 'AA' }[k];
+  const m = n ? `<div style="font-size:10px;color:var(--muted);">${gEsc(c.nuevo[mes])}</div>` : '';
+  if(c.tipo === 'nuevo' || a === n) return `${n ? gMXN(n) : '—'}${m}`;
+  return `<span style="text-decoration:line-through;color:var(--muted);font-size:11px;">${gMXN(a)}</span><br><b>${gMXN(n)}</b>${m}`;
+}
+
+// Recolección docs, Traslado, Pensión, Dádivas y Otro: cada uno en su columna, aquí se muestran juntos
+function nmOtros(c) {
+  const et = { AB: 'Recolección', AD: 'Traslado', AF: 'Pensión', AH: 'Dádivas', AJ: 'Otro' };
+  const lineas = Object.entries(et).filter(([k]) => c.nuevo[k] || c.antes[k]).map(([k, n]) => {
+    const cambio = c.tipo === 'diferencia' && c.antes[k] !== c.nuevo[k];
+    return `<div style="font-size:11px;white-space:nowrap;">${n}: ${cambio ? `<span style="text-decoration:line-through;color:var(--muted);">${gMXN(c.antes[k])}</span> ` : ''}<b>${gMXN(c.nuevo[k])}</b></div>`;
+  });
+  return lineas.join('') || '—';
+}
+
+const nmSuma = o => ['V', 'X', 'Z', 'AB', 'AD', 'AF', 'AH', 'AJ'].reduce((s, k) => s + (Number(o[k]) || 0), 0);
+
+function nmRender(sinVisita) {
+  nmSinVisitaCache = sinVisita;
+  const nuevos = nmCambios.filter(c => c.tipo === 'nuevo').length, dif = nmCambios.length - nuevos;
+  const chip = (t, color) => `<span style="font-size:11px;padding:3px 9px;border-radius:20px;background:var(--card2);border:1px solid var(--border2);color:${color};">${t}</span>`;
+  document.getElementById('nm-resumen').innerHTML =
+    chip(`${nuevos} visita(s) sin cobro capturado`, 'var(--success)') +
+    chip(`${dif} con diferencia contra COBROS`, 'var(--warning, #d97706)') +
+    (sinVisita.length ? chip(`${sinVisita.length} cobro(s) sin visita en el concentrado`, 'var(--danger)') : '');
+  document.getElementById('nm-tbody').innerHTML = nmCambios.length ? nmCambios.map(c => {
+    const total = nmSuma(c.nuevo), totalAntes = nmSuma(c.antes);
+    return `<tr>
+      <td><input type="checkbox" ${nmSel.has(c.row) ? 'checked' : ''} onchange="nmMarcar(${c.row}, this.checked)" style="width:13px;height:13px;padding:0;"></td>
+      <td><b>${gEsc(c.unidad)}</b><div style="font-size:10px;color:var(--muted);">${gEsc(c.cliente)}</div></td>
+      <td style="color:var(--muted);">${c.row}</td>
+      <td>${gEsc(c.resultado)}<div style="font-size:10px;color:var(--muted);">${gEsc(c.fecha)}</div></td>
+      <td style="font-size:11px;">${c.cobros.map(x => `${gEsc(x.mes)} · ${gEsc(x.evento)} · ${gEsc(x.concepto)} <span style="color:var(--muted);">${gMXN(x.monto)}</span>`).join('<br>')}${c.tipo === 'diferencia' ? '<div style="font-size:10px;color:var(--warning, #d97706);">Ya tenía cobro capturado</div>' : ''}</td>
+      <td class="g-num">${nmMonto(c, 'V')}</td>
+      <td class="g-num">${nmMonto(c, 'X')}</td>
+      <td class="g-num">${nmMonto(c, 'Z')}</td>
+      <td class="g-num">${nmOtros(c)}</td>
+      <td class="g-num">${c.tipo === 'diferencia' && Math.abs(totalAntes - total) > 0.005 ? `<span style="text-decoration:line-through;color:var(--muted);font-size:11px;">${gMXN(totalAntes)}</span><br>` : ''}<b>${gMXN(total)}</b></td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="10" style="text-align:center;padding:18px;color:var(--muted);">Sin cambios: el concentrado coincide con COBROS</td></tr>';
+  document.getElementById('nm-sinvisita').innerHTML = sinVisita.length ? `
+    <details><summary style="font-size:12px;cursor:pointer;color:var(--danger);">Cobros sin visita en el concentrado (${sinVisita.length})</summary>
+      <div style="font-size:11px;color:var(--muted2);margin-top:6px;line-height:1.7;">${sinVisita.map(x =>
+        `<b>${gEsc(x.unidad)}</b> · ${gEsc(x.cliente)} · ${gEsc(x.mes)} · ${gEsc(x.evento)} · ${gEsc(x.concepto)} · ${gMXN(x.monto)} <span style="color:var(--muted);">(${gEsc(x.id)})</span>`).join('<br>')}
+      <div style="margin-top:4px;">Se pasan solos cuando la visita exista en el concentrado (por ejemplo, al registrar la factura del proveedor).</div></div>
+    </details>` : '';
+  nmActualizarBoton();
+}
+
+function nmMarcar(row, si) { si ? nmSel.add(row) : nmSel.delete(row); nmActualizarBoton(); }
+function nmMarcarTodos(si) { nmSel = si ? new Set(nmCambios.map(c => c.row)) : new Set(); nmRender(nmSinVisitaCache); }
+function nmActualizarBoton() {
+  const b = document.getElementById('nm-btn');
+  if(!b) return;
+  b.disabled = !nmSel.size || nmOcupado;
+  b.textContent = nmSel.size ? `Escribir ${nmSel.size} fila(s) en el concentrado` : 'Escribir en el concentrado';
+  const t = document.getElementById('nm-todos'); if(t) t.checked = nmCambios.length > 0 && nmSel.size === nmCambios.length;
+}
+
+async function nmAplicar() {
+  if(nmOcupado || !nmSel.size) return;
+  const st = document.getElementById('nm-status'), b = document.getElementById('nm-btn');
+  nmOcupado = true; b.disabled = true; st.style.color = 'var(--muted)'; st.textContent = 'Escribiendo…';
+  try {
+    const d = await cbLlamar('cobros-cliente', { aplicar: true, filas: [...nmSel] });
+    notify(`Cobro a cliente actualizado en ${d.escritas ?? 0} visita(s) ✓`, 'success');
+    st.textContent = '';
+    nmOcupado = false;
+    await nmRevisar();
+  } catch(e) {
+    st.style.color = 'var(--danger)'; st.textContent = e.message;
+    notify('No se escribió el cobro a cliente: ' + e.message, 'warning');
+  } finally { nmOcupado = false; nmActualizarBoton(); }
+}
+
+// ---------- Visitas sin cobro (clientes con tarifa en PRECIOS) ----------
+function cbRenderPendientes() {
+  const box = document.getElementById('cb-pendientes');
+  const p = cbDatos?.pendientesTarifa || [];
+  box.innerHTML = p.length ? `
+    <div style="border:1px solid var(--border2);border-radius:var(--radius-sm);padding:10px 12px;background:var(--card2);">
+      <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Visitas sin cobro registrado (${p.length})</div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">Visitas de clientes con tarifa en PRECIOS que aún no tienen cobro. Revisa la tarifa propuesta y registra el cobro.</div>
+      <div style="max-height:230px;overflow-y:auto;">${p.map((v, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-top:${i ? '1px solid var(--border2)' : 'none'};font-size:12px;">
+        <span><b>${gEsc(v.unidad)}</b> · ${gEsc(v.cliente)} · ${gEsc(v.resultado)} <span style="color:var(--muted);">${gEsc(v.fecha)} · fila ${v.row}</span></span>
+        <button class="btn btn-ghost btn-sm" onclick="cbAbrirRegistro(${i})">Registrar cobro</button></div>`).join('')}</div>
+    </div>` : '';
+}
+
+// ---------- Registrar cobro ----------
+function cbTarifas(cliente) {
+  const t = cbDatos?.tarifas || {};
+  const k = String(cliente || '').toUpperCase().trim();
+  return t[k] || t[Object.keys(t).find(x => x.replace(/[^A-Z0-9]/g, '') === k.replace(/[^A-Z0-9]/g, ''))] || null;
+}
+
+async function cbAbrirRegistro(iPendiente) {
+  if(!cbDatos) {
+    try { cbDatos = await cbLlamar('cobros-cliente', {}); } catch(e) { notify('No se pudieron leer las tarifas: ' + e.message, 'warning'); cbDatos = {}; }
+  }
+  const pend = iPendiente != null ? cbDatos.pendientesTarifa[iPendiente] : null;
+  const mesActual = CB_MESES[new Date().getMonth()];
+  const opt = (l, sel) => l.map(x => `<option ${x === sel ? 'selected' : ''}>${x}</option>`).join('');
+  const m = gModal(`
+    <div style="font-size:16px;font-weight:700;margin-bottom:4px;">Registrar cobro a cliente</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">Montos sin IVA. Se guardan en la hoja COBROS.</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div class="form-group"><label class="req">Cliente</label><input id="cb-cliente" list="cb-clientes" value="${gEsc(pend?.cliente || '')}" oninput="this.value=this.value.toUpperCase();cbProponer()">
+        <datalist id="cb-clientes">${(cbDatos.clientes || []).map(c => `<option value="${gEsc(String(c).toUpperCase())}">`).join('')}</datalist></div>
+      <div class="form-group"><label class="req">Unidad</label><input id="cb-unidad" value="${gEsc(pend?.unidad || '')}" oninput="this.value=this.value.toUpperCase()"></div>
+      <div class="form-group"><label class="req">Evento</label><select id="cb-evento" onchange="cbProponer()"><option value="">Seleccionar…</option>${opt(CB_EVENTOS, pend?.evento)}</select></div>
+      <div class="form-group"><label class="req">Mes de facturación</label><select id="cb-mes">${opt(CB_MESES, mesActual)}</select></div>
+    </div>
+    <div id="cb-sugerencias" style="margin:4px 0 8px;"></div>
+    <div id="cb-lineas"></div>
+    <button class="btn btn-ghost btn-sm" onclick="cbAgregarLinea()" style="margin-top:4px;">＋ Agregar concepto</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;">
+      <span id="cb-total" style="font-size:13px;font-weight:600;"></span>
+      <div style="display:flex;gap:8px;"><button class="btn btn-ghost" id="cb-cancelar">Cancelar</button><button class="btn btn-primary" id="cb-guardar">Guardar cobro</button></div>
+    </div>
+    <div id="cb-status" style="font-size:12px;margin-top:8px;text-align:right;color:var(--muted);"></div>`);
+  m.firstElementChild.style.maxWidth = '640px';
+  m.querySelector('#cb-cancelar').onclick = () => m.remove();
+  m.querySelector('#cb-guardar').onclick = () => cbGuardar(m);
+  cbProponer(true);
+}
+
+// Línea de concepto: concepto + monto + comentario; origen = Tarifa si vino de PRECIOS y no se cambió el monto
+function cbAgregarLinea(concepto = 'Recuperación', monto = '', origen = 'Manual') {
+  const box = document.getElementById('cb-lineas');
+  const d = document.createElement('div');
+  d.className = 'cb-linea';
+  d.dataset.origen = origen; d.dataset.tarifa = monto;
+  d.style.cssText = 'display:grid;grid-template-columns:150px 120px 1fr 28px;gap:6px;margin-bottom:6px;align-items:center;';
+  d.innerHTML = `<select class="cb-concepto">${CB_CONCEPTOS.map(c => `<option ${c === concepto ? 'selected' : ''}>${c}</option>`).join('')}</select>
+    <input class="cb-monto" type="number" min="0" step="0.01" placeholder="Monto" value="${monto}" oninput="cbTotal()">
+    <input class="cb-coment" placeholder="Comentario (opcional)">
+    <button class="btn btn-ghost btn-sm" title="Quitar" onclick="this.parentElement.remove();cbTotal()" style="padding:4px 6px;">✕</button>`;
+  box.appendChild(d);
+  cbTotal();
+}
+
+function cbTotal() {
+  const t = [...document.querySelectorAll('#cb-lineas .cb-monto')].reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+  const el = document.getElementById('cb-total'); if(el) el.textContent = 'Total: ' + gMXN(t);
+}
+
+// Propone la tarifa del cliente para el evento; si hay varias (ej. internos / externos) se elige con un clic
+function cbProponer(inicial) {
+  const cliente = document.getElementById('cb-cliente')?.value, evento = document.getElementById('cb-evento')?.value;
+  const sug = document.getElementById('cb-sugerencias');
+  const t = cbTarifas(cliente);
+  const lineas = document.getElementById('cb-lineas');
+  const soloTarifa = [...lineas.children].every(l => {
+    const v = l.querySelector('.cb-monto').value;
+    return !v || (l.dataset.origen === 'Tarifa' && String(v) === String(l.dataset.tarifa));   // vacía o propuesta sin tocar
+  });
+  if(soloTarifa) lineas.innerHTML = '';   // si el usuario no ha capturado nada propio, se reemplaza la propuesta
+  const chips = [];
+  if(t && evento && t[evento]) {
+    const ops = t[evento].filter(o => o.monto > 0);
+    if(ops.length === 1 && !lineas.children.length) cbAgregarLinea('Recuperación', ops[0].monto, 'Tarifa');
+    if(ops.length > 1) ops.forEach(o => chips.push(`<button class="btn btn-ghost btn-sm" onclick="cbAgregarLinea('Recuperación', ${o.monto}, 'Tarifa')">Recuperación ${gEsc(o.etiqueta)} · ${gMXN(o.monto)}</button>`));
+  }
+  if(t) ['Recolección docs', 'Traslado', 'Dádivas'].forEach(k => (t[k] || []).forEach(o => chips.push(o.monto > 0
+    ? `<button class="btn btn-ghost btn-sm" onclick="cbAgregarLinea('${k}', ${o.monto}, 'Tarifa')">＋ ${k} · ${gMXN(o.monto)}</button>`
+    : `<span style="font-size:11px;color:var(--muted);">${k}: ${gEsc(o.etiqueta)}</span>`)));
+  sug.innerHTML = t ? (chips.length ? `<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">Tarifas de PRECIOS:</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${chips.join('')}</div>` : '')
+    : (cliente ? '<div style="font-size:11px;color:var(--muted);">Este cliente no tiene tarifa en PRECIOS: captura los montos.</div>' : '');
+  if(!lineas.children.length && (!t || !evento)) cbAgregarLinea();
+  cbTotal();
+}
+
+async function cbGuardar(m) {
+  const st = m.querySelector('#cb-status'), btn = m.querySelector('#cb-guardar');
+  const cliente = m.querySelector('#cb-cliente').value.trim(), unidad = m.querySelector('#cb-unidad').value.trim();
+  const evento = m.querySelector('#cb-evento').value, mes = m.querySelector('#cb-mes').value;
+  const cobros = [...m.querySelectorAll('.cb-linea')].map(l => {
+    const monto = parseFloat(l.querySelector('.cb-monto').value) || 0;
+    return { cliente, unidad, evento, mes, monto, concepto: l.querySelector('.cb-concepto').value, comentarios: l.querySelector('.cb-coment').value.trim(),
+      origen: l.dataset.origen === 'Tarifa' && String(monto) === String(parseFloat(l.dataset.tarifa)) ? 'Tarifa' : 'Manual' };
+  }).filter(c => c.monto > 0);
+  const falta = !cliente ? 'el cliente' : !unidad ? 'la unidad' : !evento ? 'el evento' : !cobros.length ? 'al menos un concepto con monto' : '';
+  if(falta) { st.style.color = 'var(--danger)'; st.textContent = 'Falta ' + falta; return; }
+  btn.disabled = true; st.style.color = 'var(--muted)'; st.textContent = 'Guardando…';
+  try {
+    const d = await cbLlamar('cobros-registrar', { cobros });
+    notify(`Cobro registrado (${(d.ids || []).join(', ')}) ✓`, 'success');
+    m.remove();
+    cbDatos = null;
+    if(document.getElementById('nm-body').style.display !== 'none') nmRevisar();
+  } catch(e) {
+    st.style.color = 'var(--danger)'; st.textContent = e.message; btn.disabled = false;
+  }
+}
+
+// ===================== PAGOS POR RECUPERACIÓN =====================
+// Lee el concentrado (lo mismo que usa Registrar factura) y lo agrupa por unidad (TK), como "Costo por recuperación"
+// en Gastos: lo pagado al proveedor, lo cobrado al cliente y el margen, con filtros por mes, proveedor, cliente y resultado.
+let phVisitas = [];
+const PH_MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+
+function gpTab(t) {
+  document.getElementById('gp-panel-registrar').style.display = t === 'registrar' ? 'block' : 'none';
+  document.getElementById('gp-panel-historial').style.display = t === 'historial' ? 'block' : 'none';
+  document.getElementById('gp-tab-registrar').classList.toggle('active', t === 'registrar');
+  document.getElementById('gp-tab-historial').classList.toggle('active', t === 'historial');
+  if(t === 'historial') phCargar();
+}
+
+async function phCargar() {
+  document.getElementById('ph-tbody').innerHTML = '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--muted);">Cargando…</td></tr>';
+  try {
+    const r = await fetch(G_API + 'pagos-concentrado');
+    const d = await r.json();
+    phVisitas = Array.isArray(d) ? d : (d.rows || []);
+    gpConc = phVisitas; gpConcOK = true;
+    if(!gpGastos.length) gpGastos = await fetch(G_API + 'gastos-costos?mes=').then(r => r.json()).then(g => Array.isArray(g) ? g : (g.rows || [])).catch(() => []);
+  } catch(e) {
+    document.getElementById('ph-tbody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--danger);">No se pudo leer el concentrado: ${gEsc(e.message)}</td></tr>`;
+    return;
+  }
+  const llenar = (id, valores) => {
+    const sel = document.getElementById(id), actual = sel.value;
+    sel.innerHTML = '<option value="">Todos</option>' + valores.map(v => `<option ${v === actual ? 'selected' : ''}>${gEsc(v)}</option>`).join('');
+  };
+  const meses = new Set();
+  phVisitas.forEach(v => { [v.mes_rec, v.mes_via, v.mes_tras, v.mes_dad, ...(v.cli || []).map(c => c.mes)].forEach(m => { m = phMes(m); if(m) meses.add(m); }); });
+  llenar('ph-f-mes', PH_MESES.filter(m => meses.has(m)));
+  llenar('ph-f-prov', [...new Set(phVisitas.map(v => phProv(v.empresa)).filter(Boolean))].sort());
+  llenar('ph-f-cliente', [...new Set(phVisitas.map(v => String(v.cliente || '').toUpperCase()).filter(Boolean))].sort());
+  phRender();
+}
+
+const phMes = m => { const t = String(m || '').toLowerCase().trim(); return PH_MESES.find(x => t.startsWith(x.slice(0, 4))) || ''; };
+const phProv = e => String(e || '').trim();
+const phRes = r => /intento/i.test(r) ? 'INT' : /no recuperad/i.test(r) ? 'NOREC' : /recuperad/i.test(r) ? 'REC' : '';
+
+// Pagos y cobros de una visita que entran en el filtro de mes
+function phPartes(v, mes) {
+  const pagos = [['Recuperación', v.rec, v.req_rec, v.mes_rec], ['Viáticos', v.via, v.req_via, v.mes_via],
+                 ['Traslado', v.tras, v.req_tras, v.mes_tras], ['Dádivas', v.dad, v.req_dad, v.mes_dad]]
+    .filter(([, m, , ms]) => m && (!mes || phMes(ms) === mes)).map(([concepto, monto, req, ms]) => ({ concepto, monto, req, mes: phMes(ms) || ms }));
+  const cobros = (v.cli || []).filter(c => c.monto && (!mes || phMes(c.mes) === mes)).map(c => ({ ...c, mes: phMes(c.mes) || c.mes }));
+  return { pagos, cobros };
+}
+
+function phFiltradas() {
+  const mes = document.getElementById('ph-f-mes').value, prov = document.getElementById('ph-f-prov').value;
+  const cli = document.getElementById('ph-f-cliente').value, res = document.getElementById('ph-f-res').value;
+  const q = (document.getElementById('ph-f-buscar').value || '').toUpperCase().trim();
+  return phVisitas.map(v => ({ v, ...phPartes(v, mes) }))
+    .filter(x => (x.pagos.length || x.cobros.length) &&
+      (!prov || phProv(x.v.empresa) === prov) && (!cli || String(x.v.cliente).toUpperCase() === cli) && (!res || phRes(x.v.resultado) === res) &&
+      (!q || String(x.v.ver).toUpperCase().includes(q) || x.pagos.some(p => String(p.req).toUpperCase().includes(q))));
+}
+
+function phRender() {
+  const filas = phFiltradas();
+  // Por unidad: una recuperación puede tener varias visitas (intentos + recuperación)
+  const por = new Map();
+  filas.forEach(({ v, pagos, cobros }) => {
+    const k = gpNorm(v.ver);
+    const o = por.get(k) || { tk: v.ver, cliente: v.cliente, provs: new Set(), visitas: [], resultado: '', rec: 0, via: 0, otros: 0, cobro: 0 };
+    o.visitas.push({ v, pagos, cobros });
+    if(v.empresa) o.provs.add(phProv(v.empresa));
+    o.resultado = v.resultado || o.resultado;
+    pagos.forEach(p => { if(p.concepto === 'Recuperación') o.rec += p.monto; else if(p.concepto === 'Viáticos') o.via += p.monto; else o.otros += p.monto; });
+    cobros.forEach(c => o.cobro += c.monto);
+    por.set(k, o);
+  });
+  const recs = [...por.values()].map(o => ({ ...o, total: gpR2(o.rec + o.via + o.otros), margen: gpR2(o.cobro - (o.rec + o.via + o.otros)) }))
+    .sort((a, b) => b.total - a.total);
+  const tProv = recs.reduce((s, o) => s + o.total, 0), tCli = recs.reduce((s, o) => s + o.cobro, 0);
+  document.getElementById('ph-st-prov').textContent = gMXN(tProv);
+  document.getElementById('ph-st-prov-sub').textContent = recs.length ? `Promedio ${gMXN(tProv / recs.length)} por unidad` : 'Con IVA';
+  document.getElementById('ph-st-uds').textContent = recs.length;
+  document.getElementById('ph-st-uds-sub').textContent = `${recs.filter(o => phRes(o.resultado) === 'REC').length} recuperadas · ${filas.length} visitas`;
+  document.getElementById('ph-st-cli').textContent = gMXN(tCli);
+  // El margen solo se calcula con las unidades que ya tienen cobro registrado
+  const conCobro = recs.filter(o => o.cobro), margen = conCobro.reduce((s, o) => s + o.margen, 0);
+  const mg = document.getElementById('ph-st-margen');
+  mg.textContent = conCobro.length ? gMXN(margen) : '—'; mg.style.color = margen < 0 ? 'var(--danger)' : 'var(--success)';
+  mg.nextElementSibling.textContent = conCobro.length ? `De ${conCobro.length} unidad(es) con cobro registrado` : 'Aún sin cobros registrados';
+  document.getElementById('ph-count').textContent = recs.length + ' unidades';
+  phRecs = recs;
+
+  const badge = r => { const t = phRes(r); return t === 'REC' ? '<span class="badge badge-green">Recuperado</span>' : t === 'INT' ? '<span class="badge badge-amber">Intento</span>' : t === 'NOREC' ? '<span class="badge" style="background:#e5e7eb;color:#374151;">No recuperado</span>' : gEsc(r || '—'); };
+  document.getElementById('ph-tbody').innerHTML = recs.length ? recs.map((o, i) => `
+    <tr onclick="phDetalle(${i})" style="cursor:pointer;" title="Ver desglose">
+      <td style="font-weight:600;color:var(--accent);text-decoration:underline;">${gEsc(o.tk)}${o.visitas.length > 1 ? `<div style="font-size:10px;color:var(--muted);text-decoration:none;">${o.visitas.length} visitas</div>` : ''}</td>
+      <td>${gEsc(o.cliente || '—')}</td>
+      <td>${gEsc([...o.provs].join(', ') || '—')}</td>
+      <td>${badge(o.resultado)}</td>
+      <td class="g-num">${o.rec ? gMXN(o.rec) : '—'}</td>
+      <td class="g-num">${o.via ? gMXN(o.via) : '—'}</td>
+      <td class="g-num">${o.otros ? gMXN(o.otros) : '—'}</td>
+      <td class="g-num" style="font-weight:700;color:var(--text);">${gMXN(o.total)}</td>
+      <td class="g-num">${o.cobro ? gMXN(o.cobro) : '—'}</td>
+      <td class="g-num" style="font-weight:600;color:${o.margen < 0 ? 'var(--danger)' : 'var(--success)'};">${o.cobro ? gMXN(o.margen) : '—'}</td>
+    </tr>`).join('') : '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--muted);">Sin pagos con estos filtros</td></tr>';
+
+  // Por proveedor y por requisición
+  const porProv = new Map(), porReq = new Map(), porCli = new Map();
+  filas.forEach(({ v, pagos }) => {
+    pagos.forEach(p => {
+      const pv = phProv(v.empresa) || '—';
+      const a = porProv.get(pv) || { uds: new Set(), total: 0 }; a.uds.add(gpNorm(v.ver)); a.total += p.monto; porProv.set(pv, a);
+      const rq = p.req && p.req !== '/' ? p.req : 'Sin requisición';
+      const b = porReq.get(rq) || { mes: p.mes, prov: pv, uds: new Set(), total: 0 }; b.uds.add(gpNorm(v.ver)); b.total += p.monto; porReq.set(rq, b);
+    });
+  });
+  recs.forEach(o => { const c = porCli.get(o.cliente || '—') || { n: 0, pag: 0, cob: 0, mg: 0, conCobro: 0 }; c.n++; c.pag += o.total; c.cob += o.cobro; if(o.cobro) { c.mg += o.margen; c.conCobro++; } porCli.set(o.cliente || '—', c); });
+  const vacio = n => `<tr><td colspan="${n}" style="text-align:center;padding:20px;color:var(--muted);">—</td></tr>`;
+  const pp = [...porProv.entries()].sort((a, b) => b[1].total - a[1].total);
+  document.getElementById('ph-tbody-prov').innerHTML = pp.length ? pp.map(([k, a]) => `<tr><td style="font-weight:600;color:var(--text);">${gEsc(k)}</td><td class="g-num">${a.uds.size}</td><td class="g-num">${gMXN(a.total)}</td><td class="g-num">${gMXN(a.total / a.uds.size)}</td></tr>`).join('') : vacio(4);
+  const rq = [...porReq.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+  document.getElementById('ph-tbody-req').innerHTML = rq.length ? rq.map(([k, b]) => `<tr style="cursor:pointer;" onclick="document.getElementById('ph-f-buscar').value='${gEsc(k === 'Sin requisición' ? '' : k)}';phRender()" title="Filtrar por esta requisición"><td style="font-weight:600;color:var(--text);font-size:11px;">${gEsc(k)}</td><td>${gEsc(b.mes || '—')}</td><td>${gEsc(b.prov)}</td><td class="g-num">${b.uds.size}</td><td class="g-num">${gMXN(b.total)}</td></tr>`).join('') : vacio(5);
+  const cc = [...porCli.entries()].sort((a, b) => b[1].pag - a[1].pag);
+  document.getElementById('ph-tbody-cli').innerHTML = cc.length ? cc.map(([k, c]) => `<tr><td style="font-weight:600;color:var(--text);">${gEsc(k)}</td><td class="g-num">${c.n}</td><td class="g-num">${gMXN(c.pag)}</td><td class="g-num">${gMXN(c.cob)}</td><td class="g-num" style="color:${c.mg < 0 ? 'var(--danger)' : 'var(--success)'};">${c.conCobro ? gMXN(c.mg) : '—'}</td></tr>`).join('') : vacio(5);
+}
+let phRecs = [];
+
+function phDetalle(i) {
+  const o = phRecs[i];
+  if(!o) return;
+  const gastos = gpGastos.filter(g => gpNorm(g.unidad) === gpNorm(o.tk));
+  const tGastos = gastos.reduce((s, g) => s + gpNum(g.monto), 0);
+  const visita = ({ v, pagos, cobros }) => `
+    <div style="border:1px solid var(--border2);border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:6px;">
+        <b>${gEsc(v.resultado || 'Visita')} · ${gEsc(v.fecha || 'sin fecha')}</b>
+        <span style="color:var(--muted);">${gEsc(v.empresa || '')}${v.estado ? ' · ' + gEsc(v.estado) : ''} · fila ${v.row}</span>
+      </div>
+      <table class="g-tbl" style="font-size:12px;">
+        <thead><tr><th>Pagado al proveedor</th><th>Requisición</th><th>Mes</th><th class="g-num">Monto</th></tr></thead>
+        <tbody>${pagos.length ? pagos.map(p => `<tr><td>${p.concepto}</td><td style="font-size:11px;">${gEsc(p.req || '—')}</td><td>${gEsc(p.mes || '—')}</td><td class="g-num">${gMXN(p.monto)}</td></tr>`).join('') : '<tr><td colspan="4" style="color:var(--muted);">—</td></tr>'}</tbody>
+      </table>
+      ${cobros.length ? `<table class="g-tbl" style="font-size:12px;margin-top:6px;">
+        <thead><tr><th>Cobrado al cliente</th><th>Mes</th><th class="g-num">Monto</th></tr></thead>
+        <tbody>${cobros.map(c => `<tr><td>${gEsc(c.concepto)}</td><td>${gEsc(c.mes || '—')}</td><td class="g-num">${gMXN(c.monto)}</td></tr>`).join('')}</tbody>
+      </table>` : ''}
+    </div>`;
+  const m = gModal(`
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+      <div><div style="font-size:16px;font-weight:700;">TK ${gEsc(o.tk)}</div><div style="font-size:12px;color:var(--muted);">${gEsc(o.cliente || '')} · ${o.visitas.length} visita(s)</div></div>
+      <button class="btn btn-ghost btn-sm" id="ph-cerrar">Cerrar</button>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;font-size:12px;">
+      <div class="stat-card" style="padding:10px;"><div class="stat-label">Pagado</div><div style="font-weight:700;font-size:16px;">${gMXN(o.total)}</div></div>
+      <div class="stat-card" style="padding:10px;"><div class="stat-label">Cobrado</div><div style="font-weight:700;font-size:16px;">${gMXN(o.cobro)}</div></div>
+      <div class="stat-card" style="padding:10px;"><div class="stat-label">Margen</div><div style="font-weight:700;font-size:16px;color:${o.margen < 0 ? 'var(--danger)' : 'var(--success)'};">${o.cobro ? gMXN(o.margen) : '<span style="font-size:12px;color:var(--muted);font-weight:400;">Sin cobro registrado</span>'}</div></div>
+    </div>
+    ${o.visitas.map(visita).join('')}
+    <div style="font-size:12px;color:var(--muted);">Tickets registrados en Gastos para esta unidad: <b>${gMXN(tGastos)}</b> sin IVA (${gastos.length} comprobante(s)).</div>`);
+  m.firstElementChild.style.maxWidth = '720px';
+  m.querySelector('#ph-cerrar').onclick = () => m.remove();
+}
+
+async function phExcel() {
+  const filas = phFiltradas();
+  if(!filas.length) { notify('No hay pagos con los filtros actuales', 'warning'); return; }
+  try { await gCargarExcelJS(); } catch(e) { notify(e.message, 'warning'); return; }
+  const MONEDA = '_-"$"* #,##0.00_-;\\-"$"* #,##0.00_-;_-"$"* "-"??_-;_-@_-';
+  const relleno = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+  const borde = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+  const centro = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  const wb = new ExcelJS.Workbook(); wb.creator = 'RecoverOps';
+  const ws = wb.addWorksheet('PAGOS', { views: [{ state: 'frozen', ySplit: 1, showGridLines: false }] });
+  const cols = ['TK', 'Cliente', 'Proveedor', 'Fecha evento', 'Resultado', 'Estado', 'Recuperación', 'Viáticos', 'Traslado', 'Dádivas', 'Total proveedor', 'Requisiciones', 'Mes de requi', 'Cobro cliente', 'Margen'];
+  ws.columns = [12, 14, 16, 13, 22, 18, 15, 15, 14, 14, 16, 34, 14, 15, 15].map(w => ({ width: w }));
+  cols.forEach((t, k) => { const c = ws.getRow(1).getCell(k + 1); c.value = t; c.font = { bold: true }; c.fill = relleno('FFD9D9D9'); c.border = borde; c.alignment = centro; });
+  filas.forEach(({ v, pagos, cobros }, i) => {
+    const suma = n => pagos.filter(p => p.concepto === n).reduce((s, p) => s + p.monto, 0);
+    const n = i + 2, row = ws.getRow(n);
+    row.values = [v.ver, v.cliente, v.empresa, v.fecha, v.resultado, v.estado, suma('Recuperación'), suma('Viáticos'), suma('Traslado'), suma('Dádivas'),
+      { formula: `G${n}+H${n}+I${n}+J${n}` }, [...new Set(pagos.map(p => p.req).filter(x => x && x !== '/'))].join(', '),
+      [...new Set(pagos.map(p => p.mes).filter(Boolean))].join(', '), cobros.reduce((s, c) => s + c.monto, 0), { formula: `N${n}-K${n}` }];
+    for(let k = 1; k <= cols.length; k++) { const c = row.getCell(k); c.border = borde; c.alignment = centro; if([7, 8, 9, 10, 11, 14, 15].includes(k)) c.numFmt = MONEDA; }
+  });
+  const ft = filas.length + 2, tot = ws.getRow(ft);
+  tot.getCell(1).value = 'Total';
+  ['G', 'H', 'I', 'J', 'K', 'N', 'O'].forEach(L => { tot.getCell(L).value = { formula: `SUM(${L}2:${L}${ft - 1})` }; });
+  for(let k = 1; k <= cols.length; k++) { const c = tot.getCell(k); c.font = { bold: true }; c.fill = relleno('FFD9D9D9'); c.border = borde; c.alignment = centro; if([7, 8, 9, 10, 11, 14, 15].includes(k)) c.numFmt = MONEDA; }
+  ws.autoFilter = { from: 'A1', to: `O${ft - 1}` };
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const mes = document.getElementById('ph-f-mes').value;
+  a.download = `Pagos_por_recuperacion${mes ? '_' + mes : ''}.xlsx`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ===================== COBROS POR RECUPERACIÓN (consulta) =====================
+// Lee la hoja COBROS y la agrupa por unidad, como "Costo por recuperación" en Gastos y "Pagos por recuperación" en Pagos.
+let cqCobros = [], cqRecs = [];
+const CQ_MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+
+function cbTab(t) {
+  document.getElementById('cb-panel-registrar').style.display = t === 'registrar' ? 'block' : 'none';
+  document.getElementById('cb-panel-consulta').style.display = t === 'consulta' ? 'block' : 'none';
+  document.getElementById('cb-tab-registrar').classList.toggle('active', t === 'registrar');
+  document.getElementById('cb-tab-consulta').classList.toggle('active', t === 'consulta');
+  if(t === 'consulta') cqCargar();
+}
+
+async function cqCargar() {
+  document.getElementById('cq-tbody').innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--muted);">Cargando…</td></tr>';
+  try {
+    const r = await fetch(G_API + 'cobros-listar');
+    const d = await r.json();
+    cqCobros = Array.isArray(d) ? d : (d.rows || []);
+  } catch(e) {
+    document.getElementById('cq-tbody').innerHTML = `<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--danger);">No se pudo leer la hoja COBROS: ${gEsc(e.message)}</td></tr>`;
+    return;
+  }
+  const llenar = (id, valores) => {
+    const sel = document.getElementById(id), actual = sel.value;
+    sel.innerHTML = '<option value="">Todos</option>' + valores.map(v => `<option ${v === actual ? 'selected' : ''}>${gEsc(v)}</option>`).join('');
+  };
+  const meses = new Set(cqCobros.map(c => c.mes));
+  llenar('cq-f-mes', CQ_MESES.filter(m => meses.has(m)));
+  llenar('cq-f-cliente', [...new Set(cqCobros.map(c => String(c.cliente).toUpperCase()).filter(Boolean))].sort());
+  llenar('cq-f-concepto', CB_CONCEPTOS.filter(k => cqCobros.some(c => c.concepto === k)));
+  cqRender();
+}
+
+function cqFiltrados() {
+  const v = id => document.getElementById(id).value;
+  const mes = v('cq-f-mes'), cli = v('cq-f-cliente'), ev = v('cq-f-evento'), con = v('cq-f-concepto'), enC = v('cq-f-conc');
+  const q = (v('cq-f-buscar') || '').toUpperCase().trim();
+  return cqCobros.filter(c => (!mes || c.mes === mes) && (!cli || String(c.cliente).toUpperCase() === cli) && (!ev || c.evento === ev) &&
+    (!con || c.concepto === con) && (!enC || (enC === 'si') === !!c.filaConcentrado) &&
+    (!q || String(c.unidad).toUpperCase().includes(q) || String(c.id).toUpperCase().includes(q)));
+}
+
+function cqRender() {
+  const lista = cqFiltrados();
+  const por = new Map();
+  lista.forEach(c => {
+    const k = `${String(c.cliente).toUpperCase()}|${gpNorm(c.unidad)}`;
+    const o = por.get(k) || { unidad: c.unidad, cliente: String(c.cliente).toUpperCase(), eventos: new Set(), rec: 0, via: 0, otros: 0, total: 0, cobros: [], filas: new Set(), pendientes: 0 };
+    o.eventos.add(c.evento); o.cobros.push(c); o.total += c.monto;
+    if(c.concepto === 'Recuperación') o.rec += c.monto; else if(c.concepto === 'Viáticos') o.via += c.monto; else o.otros += c.monto;
+    if(c.filaConcentrado) o.filas.add(c.filaConcentrado); else o.pendientes += c.monto;
+    por.set(k, o);
+  });
+  cqRecs = [...por.values()].sort((a, b) => b.total - a.total);
+  const total = cqRecs.reduce((s, o) => s + o.total, 0), pend = lista.filter(c => !c.filaConcentrado);
+  document.getElementById('cq-st-total').textContent = gMXN(total);
+  document.getElementById('cq-st-uds').textContent = cqRecs.length;
+  document.getElementById('cq-st-uds-sub').textContent = `${lista.length} cobro(s)`;
+  document.getElementById('cq-st-prom').textContent = cqRecs.length ? gMXN(total / cqRecs.length) : '—';
+  document.getElementById('cq-st-pend').textContent = gMXN(pend.reduce((s, c) => s + c.monto, 0));
+  document.getElementById('cq-st-pend-sub').textContent = pend.length ? `${pend.length} cobro(s) aún no pasan al concentrado` : 'Todo está en el concentrado';
+  document.getElementById('cq-count').textContent = cqRecs.length + ' unidades';
+  const evBadge = e => e === 'Recuperada' ? '<span class="badge badge-green">Recuperada</span>' : e === 'Intento' ? '<span class="badge badge-amber">Intento</span>' : `<span class="badge" style="background:#e5e7eb;color:#374151;">${gEsc(e)}</span>`;
+  document.getElementById('cq-tbody').innerHTML = cqRecs.length ? cqRecs.map((o, i) => `
+    <tr onclick="cqDetalle(${i})" style="cursor:pointer;" title="Ver desglose">
+      <td style="font-weight:600;color:var(--accent);text-decoration:underline;">${gEsc(o.unidad)}</td>
+      <td>${gEsc(o.cliente)}</td>
+      <td>${[...o.eventos].map(evBadge).join(' ')}</td>
+      <td class="g-num">${o.rec ? gMXN(o.rec) : '—'}</td>
+      <td class="g-num">${o.via ? gMXN(o.via) : '—'}</td>
+      <td class="g-num">${o.otros ? gMXN(o.otros) : '—'}</td>
+      <td class="g-num" style="font-weight:700;color:var(--text);">${gMXN(o.total)}</td>
+      <td>${o.pendientes ? `<span class="badge badge-amber">Pendiente</span>${o.filas.size ? '<div style="font-size:10px;color:var(--muted);">Parcial</div>' : ''}` : `<span class="badge badge-green">Fila ${[...o.filas].join(', ')}</span>`}</td>
+    </tr>`).join('') : '<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--muted);">Sin cobros con estos filtros</td></tr>';
+
+  const agrupa = (clave, unidades) => {
+    const m = new Map();
+    lista.forEach(c => { const k = clave(c) || '—'; const o = m.get(k) || { uds: new Set(), n: 0, total: 0 }; o.uds.add(gpNorm(c.unidad)); o.n++; o.total += c.monto; m.set(k, o); });
+    return [...m.entries()];
+  };
+  const vacio = n => `<tr><td colspan="${n}" style="text-align:center;padding:20px;color:var(--muted);">—</td></tr>`;
+  const cl = agrupa(c => String(c.cliente).toUpperCase()).sort((a, b) => b[1].total - a[1].total);
+  document.getElementById('cq-tbody-cli').innerHTML = cl.length ? cl.map(([k, o]) => `<tr><td style="font-weight:600;color:var(--text);">${gEsc(k)}</td><td class="g-num">${o.uds.size}</td><td class="g-num">${gMXN(o.total)}</td><td class="g-num">${gMXN(o.total / o.uds.size)}</td></tr>`).join('') : vacio(4);
+  const ms = agrupa(c => c.mes).sort((a, b) => CQ_MESES.indexOf(a[0]) - CQ_MESES.indexOf(b[0]));
+  document.getElementById('cq-tbody-mes').innerHTML = ms.length ? ms.map(([k, o]) => `<tr style="cursor:pointer;" onclick="document.getElementById('cq-f-mes').value='${gEsc(k)}';cqRender()" title="Filtrar este mes"><td style="font-weight:600;color:var(--text);">${gEsc(k)}</td><td class="g-num">${o.uds.size}</td><td class="g-num">${gMXN(o.total)}</td></tr>`).join('') : vacio(3);
+  const co = agrupa(c => c.concepto).sort((a, b) => b[1].total - a[1].total);
+  document.getElementById('cq-tbody-concepto').innerHTML = co.length ? co.map(([k, o]) => `<tr><td style="font-weight:600;color:var(--text);">${gEsc(k)}</td><td class="g-num">${o.n}</td><td class="g-num">${gMXN(o.total)}</td></tr>`).join('') : vacio(3);
+}
+
+function cqDetalle(i) {
+  const o = cqRecs[i];
+  if(!o) return;
+  const m = gModal(`
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+      <div><div style="font-size:16px;font-weight:700;">${gEsc(o.unidad)}</div><div style="font-size:12px;color:var(--muted);">${gEsc(o.cliente)} · ${o.cobros.length} cobro(s) · total ${gMXN(o.total)}</div></div>
+      <button class="btn btn-ghost btn-sm" id="cq-cerrar">Cerrar</button>
+    </div>
+    <table class="g-tbl" style="font-size:12px;">
+      <thead><tr><th>ID</th><th>Mes</th><th>Evento</th><th>Concepto</th><th>Origen</th><th>Concentrado</th><th class="g-num">Monto</th></tr></thead>
+      <tbody>${o.cobros.map(c => `<tr>
+        <td style="font-size:11px;">${gEsc(c.id)}</td><td>${gEsc(c.mes)}</td><td>${gEsc(c.evento)}</td>
+        <td>${gEsc(c.concepto)}${c.comentarios ? `<div style="font-size:10px;color:var(--muted);">${gEsc(c.comentarios)}</div>` : ''}</td>
+        <td>${gEsc(c.origen || '—')}</td><td>${c.filaConcentrado ? 'Fila ' + gEsc(c.filaConcentrado) : '<span style="color:var(--warning, #d97706);">Pendiente</span>'}</td>
+        <td class="g-num">${gMXN(c.monto)}</td></tr>`).join('')}</tbody>
+    </table>`);
+  m.firstElementChild.style.maxWidth = '760px';
+  m.querySelector('#cq-cerrar').onclick = () => m.remove();
+}
+
+async function cqExcel() {
+  const lista = cqFiltrados();
+  if(!lista.length) { notify('No hay cobros con los filtros actuales', 'warning'); return; }
+  try { await gCargarExcelJS(); } catch(e) { notify(e.message, 'warning'); return; }
+  const MONEDA = '_-"$"* #,##0.00_-;\\-"$"* #,##0.00_-;_-"$"* "-"??_-;_-@_-';
+  const relleno = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+  const borde = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+  const centro = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  const wb = new ExcelJS.Workbook(); wb.creator = 'RecoverOps';
+  const ws = wb.addWorksheet('COBROS', { views: [{ state: 'frozen', ySplit: 1, showGridLines: false }] });
+  const cols = ['ID', 'Mes de facturación', 'Cliente', 'Unidad', 'Evento', 'Concepto', 'Monto', 'Origen', 'Comentarios', 'Fila concentrado', 'Registrado'];
+  ws.columns = [12, 16, 14, 18, 15, 18, 15, 10, 34, 14, 14].map(w => ({ width: w }));
+  cols.forEach((t, k) => { const c = ws.getRow(1).getCell(k + 1); c.value = t; c.font = { bold: true }; c.fill = relleno('FFD9D9D9'); c.border = borde; c.alignment = centro; });
+  lista.forEach((c, i) => {
+    const row = ws.getRow(i + 2);
+    row.values = [c.id, c.mes, c.cliente, c.unidad, c.evento, c.concepto, c.monto, c.origen, c.comentarios, c.filaConcentrado || 'Pendiente', c.registrado];
+    for(let k = 1; k <= cols.length; k++) { const x = row.getCell(k); x.border = borde; x.alignment = centro; if(k === 7) x.numFmt = MONEDA; }
+  });
+  const ft = lista.length + 2, tot = ws.getRow(ft);
+  tot.getCell(1).value = 'Total'; tot.getCell(7).value = { formula: `SUM(G2:G${ft - 1})` };
+  for(let k = 1; k <= cols.length; k++) { const x = tot.getCell(k); x.font = { bold: true }; x.fill = relleno('FFD9D9D9'); x.border = borde; x.alignment = centro; if(k === 7) x.numFmt = MONEDA; }
+  ws.autoFilter = { from: 'A1', to: `K${ft - 1}` };
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const mes = document.getElementById('cq-f-mes').value;
+  a.download = `Cobros_a_cliente${mes ? '_' + mes : ''}.xlsx`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
 </script>
 </body>
 </html>
