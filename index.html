@@ -7920,6 +7920,11 @@ function gpRepartir(total, pesos) {
 // repartieron los gastos (incluye extras por unidad); si no, en partes iguales, como el reparto de gastos compartidos.
 function gpDividirCompartidos() {
   const out = [];
+  // Viáticos que no dicen de qué unidad: se dividen entre todas las unidades de la factura
+  const todas = [...new Set(gpFactura.conceptos.flatMap(c => c.tks || (c.tk ? [c.tk] : [])))];
+  gpFactura.conceptos.forEach(c => {
+    if(c.tipo === 'VIATICOS' && !c.tk && !(c.tks || []).length && todas.length) { c.tks = todas; c.tk = todas[0]; c.sinUnidad = true; }
+  });
   gpFactura.conceptos.forEach((c, n) => {
     if(!(c.tks && c.tks.length > 1)) { out.push(c); return; }
     const gastos = c.tks.map(tk => gpGastosDe({ tk }));
@@ -7927,7 +7932,7 @@ function gpDividirCompartidos() {
     const comoGastos = c.tipo === 'VIATICOS' && gastos.every(x => x > 0) && Math.abs(sumaG - c.importe) < 1;
     const pesos = comoGastos ? gastos : c.tks.map(() => 1);
     const imp = gpRepartir(c.importe, pesos), iva = gpRepartir(c.iva, pesos), isr = gpRepartir(c.isr || 0, pesos);
-    const grupo = { id: n, tks: c.tks, total: c.monto, modo: comoGastos ? 'según los gastos registrados' : 'en partes iguales' };
+    const grupo = { id: n, tks: c.tks, total: c.monto, modo: comoGastos ? 'según los gastos registrados' : 'en partes iguales', sinUnidad: !!c.sinUnidad };
     const montos = gpRepartir(c.monto, pesos);   // a pagar (IVA − ISR), repartido sin perder centavos
     c.tks.forEach((tk, k) => out.push({ ...c, tk, importe: imp[k], iva: iva[k], isr: isr[k], monto: montos[k], grupo }));
   });
@@ -8040,7 +8045,7 @@ function gpRenderConceptos() {
            <label style="display:flex;gap:4px;align-items:center;font-size:10px;margin-top:3px;"><input type="checkbox" ${c.aceptaDif ? 'checked' : ''} onchange="gpFactura.conceptos[${i}].aceptaDif=this.checked;gpRenderResumen()" style="width:12px;height:12px;padding:0;">Registrar con diferencia</label>`;
     }
     return `<tr style="${c.conflicto ? 'background:#fef2f2;' : ''}">
-      <td style="font-weight:700;color:var(--text);">${gEsc(c.tk || '—')}${c.grupo ? `<div title="Unidades: ${gEsc(c.grupo.tks.join(', '))}" style="font-size:10px;font-weight:400;color:var(--muted);margin-top:2px;line-height:1.3;white-space:nowrap;">Compartido entre ${c.grupo.tks.length}<br>de ${gMXN(c.grupo.total)}, ${c.grupo.modo === 'en partes iguales' ? 'partes iguales' : 'según gastos'}</div>` : ''}</td>
+      <td style="font-weight:700;color:var(--text);">${gEsc(c.tk || '—')}${c.grupo ? `<div title="Unidades: ${gEsc(c.grupo.tks.join(', '))}" style="font-size:10px;font-weight:400;color:var(--muted);margin-top:2px;line-height:1.3;white-space:nowrap;">${c.grupo.sinUnidad ? 'Sin unidad: entre las' : 'Compartido entre'} ${c.grupo.tks.length}<br>de ${gMXN(c.grupo.total)}, ${c.grupo.modo === 'en partes iguales' ? 'partes iguales' : 'según gastos'}</div>` : ''}</td>
       <td style="white-space:nowrap;">${gpCeldaFecha(c, i)}</td>
       <td><select onchange="gpFactura.conceptos[${i}].tipo=this.value;gpAsignarDestinos();gpRenderConceptos();gpRenderResumen()" style="width:120px;">
         ${Object.entries(tipos).map(([k, v]) => `<option value="${k}" ${k === c.tipo ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
