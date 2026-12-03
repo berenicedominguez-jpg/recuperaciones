@@ -6876,25 +6876,41 @@ function gLeerXML(c, txt) {
 
 // Fotos y PDF: n8n extrae los datos con IA; la persona confirma
 async function gExtraerIA(c) {
+  // PDF: se saca su texto aquí; sirve para la IA y, si la IA falla, para leerlo directo (factura CFDI impresa)
+  let texto = '';
+  if(c.mime === 'application/pdf' && c.b64) {
+    try { texto = await gpTextoPDF(Uint8Array.from(atob(c.b64), ch => ch.charCodeAt(0))); } catch(e) {}
+  }
+  let d = null, motivo = '';
   try {
     const res = await fetch(G_API + 'gastos-extraer', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ nombre:c.nombre, mime:c.mime, b64:c.b64, categorias:G_CATEGORIAS })
+      body: JSON.stringify({ nombre:c.nombre, mime:c.mime, b64:c.b64, texto, categorias:G_CATEGORIAS })
     });
-    if(!res.ok) throw new Error('HTTP ' + res.status);
-    const d = await res.json();
+    if(!res.ok) motivo = 'HTTP ' + res.status;
+    else { d = await res.json().catch(() => null); if(d?.error) motivo = d.error; }
+  } catch(e) { motivo = e.message; }
+  const iaOK = d && gNormFecha(d.fecha) && parseFloat(d.monto) > 0;
+  if(!iaOK && texto) {
+    // Lectura directa del PDF: fecha, total, emisor y folio fiscal
+    const p = gpParsearTextoCFDI(texto);
+    const desc = p.conceptos.map(x => x.descripcion).join(' ');
+    if(p.fecha && p.total > 0) d = { fecha: p.fecha, monto: p.total, categoria: '', proveedor: p.emisor, concepto: desc, uuid: p.uuid, directa: true };
+  }
+  if(d && (gNormFecha(d.fecha) || parseFloat(d.monto) > 0)) {
     const cat = String(d.categoria || '').toUpperCase();
     c.fecha     = gNormFecha(d.fecha);
     c.monto     = !isNaN(parseFloat(d.monto)) ? parseFloat(d.monto) : '';
     c.categoria = G_CATEGORIAS.includes(cat) ? cat : (gCategoria([], (d.concepto || '') + ' ' + (d.proveedor || '')) || 'OTROS');
     c.proveedor = d.proveedor || '';
     c.uuid      = String(d.uuid || '').toUpperCase();
-    c.origen    = 'ia';
+    c.origen    = d.directa ? 'pdf' : 'ia';
     c.estado    = 'Revisa y confirma';
+    c.error     = '';
     if(!c.fecha || !(c.monto > 0)) c.error = 'No se leyó fecha o monto. Quítalo y sube una imagen más clara';
-  } catch(e) {
+  } else {
     c.origen = 'manual';
-    c.error  = 'No se pudo leer. Quítalo y vuelve a subirlo';
+    c.error  = 'No se pudo leer. Quítalo y vuelve a subirlo' + (motivo ? ` (${motivo})` : '');
   }
   gFusionarUUID(c);
   gRenderComprobantes();
@@ -6935,6 +6951,7 @@ function gRenderComprobantes() {
   const badges = {
     xml:    '<span class="badge badge-green">CFDI</span>',
     ia:     '<span class="badge badge-amber">IA</span>',
+    pdf:    '<span class="badge badge-green">PDF</span>',
     manual: '<span class="badge badge-red">Manual</span>'
   };
   tb.innerHTML = gComp.length ? gComp.map((c, i) => {
@@ -7788,15 +7805,26 @@ function gpParsearTextoCFDI(texto) {
   let fecha = '';
   const f1 = T.match(/expedici[oó]n\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})/i), f2 = T.match(/(\d{4})-(\d{2})-(\d{2})[T ]\d{2}:\d{2}/);
   if(f1) fecha = `${f1[3]}-${f1[2]}-${f1[1]}`; else if(f2) fecha = `${f2[1]}-${f2[2]}-${f2[3]}`;
-  const emisor = ((T.match(/Nombre\s+(?:del\s+)?emisor\s*:?\s*([^\n]+?)(?:\s{2,}|\n|$)/i) || [])[1] || lineas[0] || '').trim();
+  const emisor = ((T.match(/Nombre\s+(?:del\s+)?emisor\s*:?\s*([^\n]+?)(?:\s{2,}|\n|$)/i) || [])[1]
+    || lineas.find(l => !/^(DATOS|FACTURA|CFDI|COMPROBANTE|RFC|SERIE|FOLIO)\b/i.test(l) && /[A-Z]{3,}/i.test(l)) || '').trim();
 
   // Totales: se buscan a partir del SUBTOTAL
   const iSub = T.search(reSub);
   const zona = iSub >= 0 ? T.slice(iSub) : '';
   const subtotal = dinero((zona.match(reSub) || [])[1]);
-  const total = dinero((zona.slice(10).match(reTot) || [])[1]);
-  const iva = dinero((zona.match(/I\.?\s*V\.?\s*A\.?[^$\n]{0,30}?\$\s*([\d,]+\.\d{2})/i) || zona.match(/I\.?\s*V\.?\s*A\.?[^\d\n]{0,20}([\d,]+\.\d{2})/i) || [])[1]);
+  let total = dinero((zona.slice(10).match(reTot) || [])[1]);
+  let iva = dinero((zona.match(/I\.?\s*V\.?\s*A\.?[^$\n]{0,30}?\$\s*([\d,]+\.\d{2})/i) || zona.match(/I\.?\s*V\.?\s*A\.?[^\d\n]{0,20}([\d,]+\.\d{2})/i) || [])[1]);
   const retenciones = [...zona.matchAll(/(?:RETENCI[OÓ]N(?:ES)?|RETENIDOS?)[^$\n]{0,40}\$\s*([\d,]+\.\d{2})/gi)].reduce((s, m) => s + dinero(m[1]), 0);
+  // Si los textos de los totales vienen revueltos con sus montos, se busca la combinación que cuadra:
+  // total = subtotal + IVA (16% u 8%) − retención, con montos que sí aparecen junto a los totales
+  if(subtotal && (!total || (iva && Math.abs(subtotal + iva - retenciones - total) > 0.05))) {
+    const ms = [...new Set(montos(zona.slice(0, 900)))];
+    const ivas = ms.filter(y => [0.16, 0.08].some(t => Math.abs(y - subtotal * t) < 1)).concat([0]);
+    busca: for(const y of ivas) for(const z of [0, ...ms.filter(v => v > 0 && v < subtotal)]) {
+      const x = ms.find(v => Math.abs(v - (subtotal + y - z)) < 0.02);
+      if(x && x !== subtotal || (x && y === 0 && z === 0)) { total = x; iva = y; break busca; }
+    }
+  }
 
   // Impuesto de un concepto: si trae tasa ("IVA Traslado 7,000.00 Tasa 16.00% 1,120.00") es el monto después del %;
   // si no ("IVA - $ 720.00"), el primer monto después del nombre del impuesto
