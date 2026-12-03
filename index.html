@@ -1950,6 +1950,7 @@
           <div class="form-group" style="width:170px;"><label>Proveedor</label><select id="ph-f-prov" onchange="phRender()"><option value="">Todos</option></select></div>
           <div class="form-group" style="width:170px;"><label>Cliente</label><select id="ph-f-cliente" onchange="phRender()"><option value="">Todos</option></select></div>
           <div class="form-group" style="width:170px;"><label>Resultado</label><select id="ph-f-res" onchange="phRender()"><option value="">Todos</option><option value="REC">Recuperado</option><option value="INT">Intento</option><option value="NOREC">No recuperado</option></select></div>
+          <div class="form-group" style="width:190px;"><label title="Solo cuenta viáticos y tickets desde diciembre 2026">Tickets vs viáticos <span style="font-weight:400;color:var(--muted);">(desde dic 2026)</span></label><select id="ph-f-tickets" onchange="phRender()"><option value="">Todos</option><option value="DIF">Con diferencia (todas)</option><option value="DIFIERE">Montos distintos</option><option value="SINTICKETS">Viáticos sin tickets</option><option value="SINPAGO">Tickets sin viáticos pagados</option><option value="CUADRA">Cuadran</option></select></div>
           <div class="form-group" style="flex:1;min-width:160px;"><label>Buscar</label><input type="text" id="ph-f-buscar" placeholder="TK o requisición" oninput="phRender()"></div>
           <button class="btn btn-ghost" onclick="phCargar()">↻ Actualizar</button>
           <button class="btn btn-primary" onclick="phExcel()">⬇ Descargar Excel</button>
@@ -1969,7 +1970,7 @@
           <div class="table-head"><div style="font-size:13px;font-weight:700;">Por recuperación <span style="font-size:11px;font-weight:400;color:var(--muted);">· clic en el TK para ver el desglose</span></div><div id="ph-count" style="font-size:12px;color:var(--muted);"></div></div>
           <div style="overflow-x:auto;">
             <table class="g-tbl">
-              <thead><tr><th>TK</th><th>Cliente</th><th>Proveedor</th><th>Resultado</th><th class="g-num">Recuperación</th><th class="g-num">Viáticos</th><th class="g-num">Traslado y dádivas</th><th class="g-num">Total proveedor</th><th class="g-num">Cobro cliente</th><th class="g-num">Margen</th></tr></thead>
+              <thead><tr><th>TK</th><th>Cliente</th><th>Proveedor</th><th>Resultado</th><th class="g-num">Recuperación</th><th class="g-num">Viáticos</th><th>Tickets vs viáticos</th><th class="g-num">Traslado y dádivas</th><th class="g-num">Total proveedor</th><th class="g-num">Cobro cliente</th><th class="g-num">Margen</th></tr></thead>
               <tbody id="ph-tbody"></tbody>
             </table>
           </div>
@@ -7948,10 +7949,10 @@ function gpRepartir(total, pesos) {
 // repartieron los gastos (incluye extras por unidad); si no, en partes iguales, como el reparto de gastos compartidos.
 function gpDividirCompartidos() {
   const out = [];
-  // Viáticos que no dicen de qué unidad: se dividen entre todas las unidades de la factura
+  // Viáticos o dádivas que no dicen de qué unidad: se dividen entre todas las unidades de la factura
   const todas = [...new Set(gpFactura.conceptos.flatMap(c => c.tks || (c.tk ? [c.tk] : [])))];
   gpFactura.conceptos.forEach(c => {
-    if(c.tipo === 'VIATICOS' && !c.tk && !(c.tks || []).length && todas.length) { c.tks = todas; c.tk = todas[0]; c.sinUnidad = true; }
+    if(['VIATICOS', 'DADIVAS'].includes(c.tipo) && !c.tk && !(c.tks || []).length && todas.length) { c.tks = todas; c.tk = todas[0]; c.sinUnidad = true; }
   });
   gpFactura.conceptos.forEach((c, n) => {
     if(!(c.tks && c.tks.length > 1)) { out.push(c); return; }
@@ -8510,7 +8511,7 @@ function gpTab(t) {
 }
 
 async function phCargar() {
-  document.getElementById('ph-tbody').innerHTML = '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--muted);">Cargando…</td></tr>';
+  document.getElementById('ph-tbody').innerHTML = '<tr><td colspan="11" style="text-align:center;padding:30px;color:var(--muted);">Cargando…</td></tr>';
   try {
     const r = await fetch(G_API + 'pagos-concentrado');
     const d = await r.json();
@@ -8518,7 +8519,7 @@ async function phCargar() {
     gpConc = phVisitas; gpConcOK = true;
     if(!gpGastos.length) gpGastos = await fetch(G_API + 'gastos-costos?mes=').then(r => r.json()).then(g => Array.isArray(g) ? g : (g.rows || [])).catch(() => []);
   } catch(e) {
-    document.getElementById('ph-tbody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--danger);">No se pudo leer el concentrado: ${gEsc(e.message)}</td></tr>`;
+    document.getElementById('ph-tbody').innerHTML = `<tr><td colspan="11" style="text-align:center;padding:30px;color:var(--danger);">No se pudo leer el concentrado: ${gEsc(e.message)}</td></tr>`;
     return;
   }
   const llenar = (id, valores) => {
@@ -8556,8 +8557,52 @@ function phFiltradas() {
       (!q || String(x.v.ver).toUpperCase().includes(q) || x.pagos.some(p => String(p.req).toUpperCase().includes(q))));
 }
 
+// Tickets registrados en Gastos vs viáticos pagados al proveedor.
+// Solo cuenta desde que se implementó (PH_TICKETS_DESDE): viáticos con mes de requi desde ese mes y tickets desde esa fecha.
+// El proveedor factura los tickets + IVA; algunos retienen ISR (hasta 1.25%), por eso se acepta ese margen.
+const PH_TICKETS_DESDE = '2026-12';
+function phAnioMes(v, mes) {
+  const m = PH_MESES.indexOf(phMes(mes));
+  if(m < 0) return '';
+  const f = String(v.fecha || ''), iso = f.match(/(\d{4})-(\d{2})/), dmy = f.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  let anio = iso ? +iso[1] : dmy ? +dmy[3] : new Date().getFullYear();
+  const mesEvento = iso ? +iso[2] - 1 : dmy ? +dmy[2] - 1 : m;
+  if(m < mesEvento) anio++;   // evento en diciembre, requi en enero del año siguiente
+  return `${anio}-${String(m + 1).padStart(2, '0')}`;
+}
+function phTickets(tk) {
+  const k = gpNorm(tk);
+  const via = gpR2(phVisitas.filter(v => gpNorm(v.ver) === k && v.via && phAnioMes(v, v.mes_via) >= PH_TICKETS_DESDE)
+    .reduce((s, v) => s + v.via, 0));
+  const todos = gpGastos.filter(g => gpNorm(g.unidad) === k);
+  // Con viáticos pagados se comparan todos sus tickets (pueden ser del mes anterior); sin pago, solo los tickets desde el inicio
+  const tickets = gpR2((via ? todos : todos.filter(g => String(g.fecha || '') >= PH_TICKETS_DESDE + '-01'))
+    .reduce((s, g) => s + gpNum(g.monto), 0));
+  const esperado = gpR2(tickets * 1.16);
+  if(!tickets && !via) return { estado: '', tickets, via, esperado, dif: 0 };
+  if(!tickets) return { estado: 'SINTICKETS', tickets, via, esperado, dif: via };
+  if(!via) return { estado: 'SINPAGO', tickets, via, esperado, dif: -esperado };
+  const dif = gpR2(via - esperado), conIsr = gpR2(tickets * (1.16 - 0.0125));
+  const cuadra = via <= esperado + 1 && via >= conIsr - 1;
+  return { estado: cuadra ? 'CUADRA' : 'DIFIERE', tickets, via, esperado, dif, isr: cuadra && Math.abs(dif) > 1 };
+}
+
+function phTicketsBadge(t) {
+  if(!t.estado) return '<span style="color:var(--muted);">—</span>';
+  const sub = txt => `<div style="font-size:10px;color:var(--muted);white-space:nowrap;margin-top:2px;">${txt}</div>`;
+  if(t.estado === 'CUADRA') return `<span class="badge badge-green">Cuadra</span>${sub(t.isr ? 'con retención de ISR' : `Tickets ${gMXN(t.tickets)} + IVA`)}`;
+  if(t.estado === 'SINTICKETS') return `<span class="badge badge-red">Sin tickets</span>${sub(`Viáticos pagados ${gMXN(t.via)}`)}`;
+  if(t.estado === 'SINPAGO') return `<span class="badge badge-amber">Tickets sin pagar</span>${sub(`Tickets ${gMXN(t.tickets)} sin IVA`)}`;
+  return `<span class="badge badge-amber">${t.dif > 0 ? 'Pagado de más' : 'Pagado de menos'} ${gMXN(Math.abs(t.dif))}</span>${sub(`Viáticos ${gMXN(t.via)} · tickets+IVA ${gMXN(t.esperado)}`)}`;
+}
+
 function phRender() {
-  const filas = phFiltradas();
+  const fT = document.getElementById('ph-f-tickets').value;
+  const filas = phFiltradas().filter(x => {
+    if(!fT) return true;
+    const e = phTickets(x.v.ver).estado;
+    return fT === 'DIF' ? ['DIFIERE', 'SINTICKETS', 'SINPAGO'].includes(e) : e === fT;
+  });
   // Por unidad: una recuperación puede tener varias visitas (intentos + recuperación)
   const por = new Map();
   filas.forEach(({ v, pagos, cobros }) => {
@@ -8570,6 +8615,14 @@ function phRender() {
     cobros.forEach(c => o.cobro += c.monto);
     por.set(k, o);
   });
+  // Unidades con tickets en Gastos que no tienen ningún pago en el concentrado
+  if(['SINPAGO', 'DIF'].includes(fT) && !document.getElementById('ph-f-buscar').value) {
+    new Set(gpGastos.map(g => gpNorm(g.unidad))).forEach(k => {
+      if(!k || por.has(k) || phVisitas.some(v => gpNorm(v.ver) === k) || phTickets(k).estado !== 'SINPAGO') return;
+      const g = gpGastos.find(x => gpNorm(x.unidad) === k);
+      por.set(k, { tk: g.unidad, cliente: g.cliente || '', provs: new Set(g.recuperador ? [g.recuperador] : []), visitas: [], resultado: '', rec: 0, via: 0, otros: 0, cobro: 0 });
+    });
+  }
   const recs = [...por.values()].map(o => ({ ...o, total: gpR2(o.rec + o.via + o.otros), margen: gpR2(o.cobro - (o.rec + o.via + o.otros)) }))
     .sort((a, b) => b.total - a.total);
   const tProv = recs.reduce((s, o) => s + o.total, 0), tCli = recs.reduce((s, o) => s + o.cobro, 0);
@@ -8595,11 +8648,12 @@ function phRender() {
       <td>${badge(o.resultado)}</td>
       <td class="g-num">${o.rec ? gMXN(o.rec) : '—'}</td>
       <td class="g-num">${o.via ? gMXN(o.via) : '—'}</td>
+      <td>${phTicketsBadge(phTickets(o.tk))}</td>
       <td class="g-num">${o.otros ? gMXN(o.otros) : '—'}</td>
       <td class="g-num" style="font-weight:700;color:var(--text);">${gMXN(o.total)}</td>
       <td class="g-num">${o.cobro ? gMXN(o.cobro) : '—'}</td>
       <td class="g-num" style="font-weight:600;color:${o.margen < 0 ? 'var(--danger)' : 'var(--success)'};">${o.cobro ? gMXN(o.margen) : '—'}</td>
-    </tr>`).join('') : '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--muted);">Sin pagos con estos filtros</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="11" style="text-align:center;padding:30px;color:var(--muted);">Sin pagos con estos filtros</td></tr>';
 
   // Por proveedor y por requisición
   const porProv = new Map(), porReq = new Map(), porCli = new Map();
@@ -8653,7 +8707,7 @@ function phDetalle(i) {
       <div class="stat-card" style="padding:10px;"><div class="stat-label">Margen</div><div style="font-weight:700;font-size:16px;color:${o.margen < 0 ? 'var(--danger)' : 'var(--success)'};">${o.cobro ? gMXN(o.margen) : '<span style="font-size:12px;color:var(--muted);font-weight:400;">Sin cobro registrado</span>'}</div></div>
     </div>
     ${o.visitas.map(visita).join('')}
-    <div style="font-size:12px;color:var(--muted);">Tickets registrados en Gastos para esta unidad: <b>${gMXN(tGastos)}</b> sin IVA (${gastos.length} comprobante(s)).</div>`);
+    <div style="font-size:12px;color:var(--muted);display:flex;gap:10px;align-items:center;flex-wrap:wrap;">Tickets registrados en Gastos para esta unidad: <b>${gMXN(tGastos)}</b> sin IVA (${gastos.length} comprobante(s)). ${phTicketsBadge(phTickets(o.tk))}</div>`);
   m.firstElementChild.style.maxWidth = '720px';
   m.querySelector('#ph-cerrar').onclick = () => m.remove();
 }
