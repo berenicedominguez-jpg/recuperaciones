@@ -7684,7 +7684,9 @@ function gpLeerDescripcion(desc) {
     .replace(/\b0CT\b/g, 'OCT').replace(/\bN0V\b/g, 'NOV').replace(/\bAG0\b/g, 'AGO');   // "27/0CT/2026" con cero
   // Unidad: "TK 58284" o, si no viene el TK, lo que esté después de "UNIDAD"
   const tk = (t.match(/\b(?:TIKETS?|TICKETS?|TIQUETS?|TKTS?|TKS?)\s*[-#:.]?\s*([A-Z]{0,4}\d{3,})/) || [])[1]
-          || (t.match(/\bUNIDAD\s*[-#:.]?\s*(?:TK\s*)?([A-Z]{0,4}\d{3,})/) || [])[1] || '';
+          // Otros clientes: "UNIDAD: STDGRKEC8SS253117", "NO. DE UNIDAD 61022", "SERIE: …" (letras y números, con al menos un dígito)
+          || ([...t.matchAll(/\b(?:UNIDAD|NO\.?\s*(?:DE\s*)?UNIDAD|ID\s*UNIDAD|SERIE|VIN|NIV)\s*[-#:.]?\s*(?:TK\s*)?([A-Z0-9][A-Z0-9-]{3,})/g)]
+                .map(m => m[1].replace(/-+$/, '')).find(x => /\d/.test(x) && !/^\d{1,2}$/.test(x)) || '');
   // Gasto compartido: un mismo concepto para varias unidades
   // ("TK 64475, 65591 Y 70034", "TK 64475 / TK 65591", "TIKETS 67167 67803 72338": separados por espacio, 5+ dígitos)
   const SEP = String.raw`\s*(?:,|\/|&|\bY\b|\bE\b|-)\s*(?:(?:TKS?|TICKETS?|TIKETS?)\s*[-#:.]?\s*)?[A-Z]{0,4}\d{4,}|\s+[A-Z]{0,4}\d{5,}`;
