@@ -7734,6 +7734,14 @@ async function gpCargarArchivo(f) {
   try {
     gpFactura = esXML ? gpLeerXML(await f.text()) : await gpLeerPDF(f);
     gpFactura.archivo = nombre;
+    // Solo se aceptan facturas con método de pago PPD (pago en parcialidades o diferido)
+    if(gpFactura.metodoPago !== 'PPD') {
+      const mp = gpFactura.metodoPago;
+      const msg = mp ? `Esta factura tiene método de pago ${mp}${mp === 'PUE' ? ' (pago en una sola exhibición)' : ''}. Solo se pueden registrar facturas con método de pago PPD.`
+                     : 'No se encontró el método de pago en la factura. Solo se pueden registrar facturas con método de pago PPD.';
+      gpAlertaPPD(nombre, msg);
+      throw new Error(msg + ' Pide al proveedor que la refacture como PPD.');
+    }
     gpFactura.errores = gpValidarTotales(gpFactura);
     gpFactura.conceptos.forEach(c => Object.assign(c, gpLeerDescripcion(c.descripcion), { aceptaDif: false }));
     gpDividirCompartidos();
@@ -7745,10 +7753,22 @@ async function gpCargarArchivo(f) {
   gpRenderInfo(); gpRenderConceptos(); gpRenderResumen();
 }
 
+function gpAlertaPPD(nombre, msg) {
+  notify('Factura rechazada: método de pago distinto de PPD', 'warning');
+  const m = gModal(`
+    <div style="font-size:16px;font-weight:700;margin-bottom:8px;color:var(--danger);">⚠ Factura no permitida</div>
+    <div style="font-size:13px;margin-bottom:6px;"><b>${gEsc(nombre)}</b></div>
+    <div style="font-size:13px;line-height:1.5;margin-bottom:14px;">${gEsc(msg)}<br>Pide al proveedor que la refacture con método de pago <b>PPD</b>.</div>
+    <div style="text-align:right;"><button class="btn btn-primary" id="gp-ppd-ok">Entendido</button></div>`);
+  m.firstElementChild.style.maxWidth = '460px';
+  m.querySelector('#gp-ppd-ok').onclick = () => m.remove();
+}
+
 function gpLeerXML(txt) {
   const doc = new DOMParser().parseFromString(txt, 'application/xml');
   const tag = (n, el = doc) => Array.from(el.getElementsByTagNameNS('*', n));
   const comp = tag('Comprobante')[0];
+  const metodoPago = String(comp?.getAttribute('MetodoPago') || '').toUpperCase();
   if(!comp) throw new Error('El XML no es un CFDI');
   const emisor = tag('Emisor')[0], receptor = tag('Receptor')[0], timbre = tag('TimbreFiscalDigital')[0];
   const conceptos = tag('Concepto').map(c => {
@@ -7759,6 +7779,7 @@ function gpLeerXML(txt) {
              isrTasa: isr ? gpNum(isr.getAttribute('TasaOCuota')) : null, isr: isr ? gpNum(isr.getAttribute('Importe')) : 0 };
   });
   return {
+    metodoPago,
     origen: 'XML', emisor: emisor?.getAttribute('Nombre') || '', rfc: emisor?.getAttribute('Rfc') || '',
     rfcReceptor: receptor?.getAttribute('Rfc') || '', uuid: (timbre?.getAttribute('UUID') || '').toUpperCase(),
     fecha: String(comp.getAttribute('Fecha') || '').slice(0, 10), subtotal: gpNum(comp.getAttribute('SubTotal')),
@@ -7787,6 +7808,17 @@ async function gpTextoPDF(bytes) {
     texto += c.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join('') + '\n';
   }
   return texto.trim();
+}
+
+// Método de pago del CFDI en el texto del PDF: "PPD", "PUE", "Pago en parcialidades o diferido", "Pago en una sola exhibición"
+function gpMetodoPago(texto) {
+  const t = String(texto || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const junto = t.replace(/\s+/g, '');   // algunos PDF separan las letras: "Pa go en una s ol a exhi bi ci ón"
+  const m = junto.match(/METODODEPAGO:?\(?(PPD|PUE)/);
+  if(m) return m[1];
+  const ppd = /\bPPD\b/.test(t) || junto.includes('PAGOENPARCIALIDADES');
+  const pue = /\bPUE\b/.test(t) || junto.includes('UNASOLAEXHIBICION');
+  return ppd && !pue ? 'PPD' : pue && !ppd ? 'PUE' : '';
 }
 
 // Lectura directa del texto del PDF (sin IA), para cuando la IA no responde o no encuentra conceptos.
@@ -7915,6 +7947,7 @@ async function gpLeerPDF(f) {
     const facL = armar(local, 'directa');
     if(!fac || (gpValidarTotales(fac).length && !gpValidarTotales(facL).length)) fac = facL;
   }
+  if(fac) fac.metodoPago = gpMetodoPago(texto) || gpMetodoPago(ia?.texto) || String(ia?.metodoPago || '').toUpperCase();
   if(!fac) throw new Error('No se encontraron conceptos en el PDF. Pide al proveedor el PDF del CFDI (no una foto).' + (motivoIA ? ` Detalle: ${motivoIA}` : '') + ` (texto leído del PDF: ${(texto || ia?.texto || '').length} caracteres)`);
   return fac;
 }
